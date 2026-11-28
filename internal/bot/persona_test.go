@@ -208,6 +208,22 @@ func TestMemoryTagExtraction(t *testing.T) {
 	}
 }
 
+func TestSearchFallbackReply(t *testing.T) {
+	facts := []string{
+		"Resumo da busca: Palmeiras 2 x 1 Estudantes, jogo encerrado.\n- ge.globo: Palmeiras venceu (https://ge.globo.com)",
+	}
+	reply := searchFallbackReply(facts)
+	if !strings.Contains(reply, "Palmeiras 2 x 1") || !strings.Contains(reply, "ge.globo") {
+		t.Fatalf("fallback dropped search facts: %q", reply)
+	}
+	if strings.Contains(reply, "não tenho acesso") || strings.Contains(reply, "não consigo buscar") {
+		t.Fatalf("fallback must not claim no internet: %q", reply)
+	}
+	if got := searchFallbackReply(nil); !strings.Contains(got, "não consegui pegar") {
+		t.Fatalf("empty fallback should say it could not fetch: %q", got)
+	}
+}
+
 func TestSerperPayloadShape(t *testing.T) {
 	// The Serper API expects the key in X-API-KEY and the query in "q";
 	// verify the shape without leaking the key anywhere.

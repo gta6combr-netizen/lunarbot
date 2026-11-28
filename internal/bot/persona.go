@@ -862,6 +862,7 @@ func (c *Client) askLunarGemini(chatID, senderJID, senderName, body string, isDo
 
 	// External search runs only for fact-seeking messages and never blocks the
 	// reply if an API fails. Tavily and Serper are both injected when present.
+	var rawSearchFacts []string
 	shouldSearch := needsWebSearch(body)
 	if shouldSearch {
 		logger.Yellow("[Lunar Search] searching for: %s", body)
@@ -875,6 +876,7 @@ func (c *Client) askLunarGemini(chatID, senderJID, senderName, body string, isDo
 		if c.cfg.TavilyAPIKey != "" {
 			if searchCtx, err := c.tavilySearch(body); err == nil && searchCtx != "" {
 				searchBlocks = append(searchBlocks, "CONTEXTO DE BUSCA NA INTERNET (Tavily):\n"+searchCtx)
+				rawSearchFacts = append(rawSearchFacts, searchCtx)
 				logger.Green("[Lunar Search] Tavily context injected")
 			} else if err != nil {
 				logger.Yellow("[Lunar Search] Tavily failed: %v", err)
@@ -883,6 +885,7 @@ func (c *Client) askLunarGemini(chatID, senderJID, senderName, body string, isDo
 		if c.cfg.SerperAPIKey != "" {
 			if searchCtx, err := c.serperSearch(body); err == nil && searchCtx != "" {
 				searchBlocks = append(searchBlocks, "CONTEXTO DE BUSCA NA INTERNET (Serper):\n"+searchCtx)
+				rawSearchFacts = append(rawSearchFacts, searchCtx)
 				logger.Green("[Lunar Search] Serper context injected")
 			} else if err != nil {
 				logger.Yellow("[Lunar Search] Serper failed: %v", err)
@@ -940,7 +943,45 @@ func (c *Client) askLunarGemini(chatID, senderJID, senderName, body string, isDo
 			"maxOutputTokens": 2048,
 		},
 	}
-	return c.callGeminiREST(payload)
+	reply, err := c.callGeminiREST(payload)
+	if err == nil && reply != "" {
+		return reply, nil
+	}
+	// Gemini may be unavailable (quota/rate limit). If a search succeeded,
+	// answer directly from its snippets instead of inventing or going silent.
+	if len(rawSearchFacts) > 0 {
+		logger.Yellow("[Lunar Search] Gemini unavailable, replying from search snippets")
+		return searchFallbackReply(rawSearchFacts), nil
+	}
+	if err == nil {
+		err = fmt.Errorf("empty gemini response")
+	}
+	return "", err
+}
+
+// searchFallbackReply turns raw search snippets into a short natural reply for
+// the cases where Gemini cannot run (e.g. 429 quota). It never invents facts.
+func searchFallbackReply(facts []string) string {
+	var lines []string
+	for _, block := range facts {
+		for _, line := range strings.Split(block, "\n") {
+			line = strings.TrimSpace(line)
+			if line == "" {
+				continue
+			}
+			if strings.HasPrefix(line, "-") || strings.HasPrefix(line, "Resumo da busca:") {
+				lines = append(lines, line)
+			}
+		}
+	}
+	if len(lines) == 0 {
+		return "ih, não consegui pegar essa informação agora, me pergunta de novo em uns minutinhos?"
+	}
+	// Keep the answer tight: a summary plus up to three snippets.
+	if len(lines) > 4 {
+		lines = lines[:4]
+	}
+	return "achei isso pra você:\n" + strings.Join(lines, "\n")
 }
 
 func (c *Client) AskGeminiWithMedia(prompt string, media []byte, mime string) (string, error) {
