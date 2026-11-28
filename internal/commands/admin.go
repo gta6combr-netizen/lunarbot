@@ -402,14 +402,15 @@ func registerAdmin(r *Registry) {
 				q = ""
 			}
 			if q != "" {
-				sb.WriteString(q + "\n\n")
+				sb.WriteString(q)
 			} else {
-				sb.WriteString("📢 *Chamada Geral:*\n\n")
+				sb.WriteString("📢 Chamada geral")
 			}
+			// Keep mentions in a single flowing line, like a real group call-out.
 			mentions := make([]string, 0, len(ctx.GroupInfo.Participants))
 			for _, p := range ctx.GroupInfo.Participants {
 				mentions = append(mentions, p.JID.String())
-				sb.WriteString(fmt.Sprintf("• %s\n", mentionTag(p.JID)))
+				sb.WriteString(" " + mentionTag(p.JID))
 			}
 			return ctx.Bot.SendText(ctx.From, sb.String(), mentions...)
 		},
