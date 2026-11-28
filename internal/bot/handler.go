@@ -141,6 +141,11 @@ func hasLink(m *waE2E.Message, body string) bool {
 	return false
 }
 
+const (
+	floodWindow = 60 * time.Second
+	floodLimit  = 6
+)
+
 func (c *Client) checkFlood(groupID, userID string) bool {
 	key := groupID + ":" + userID
 	now := time.Now()
@@ -149,13 +154,20 @@ func (c *Client) checkFlood(groupID, userID string) bool {
 	times := c.flood[key]
 	var fresh []time.Time
 	for _, t := range times {
-		if now.Sub(t) < 8*time.Second {
+		if now.Sub(t) < floodWindow {
 			fresh = append(fresh, t)
 		}
 	}
 	fresh = append(fresh, now)
 	c.flood[key] = fresh
-	return len(fresh) >= 6
+	return len(fresh) >= floodLimit
+}
+
+// clearFlood resets the counter after a penalty so a muted user starts fresh.
+func (c *Client) clearFlood(groupID, userID string) {
+	c.floodMu.Lock()
+	delete(c.flood, groupID+":"+userID)
+	c.floodMu.Unlock()
 }
 
 func samePhone(a, b string) bool {
@@ -272,8 +284,9 @@ func (c *Client) handleMessage(evt *events.Message) {
 		_ = c.ReplyText(evt, fmt.Sprintf("👋 Bem-vindo(a) de volta! Você estava AFK desde %s.", time.UnixMilli(afk.SinceTS).Format("15:04")))
 	}
 
-	// Group passive protections
-	if isGroup && !isAdmin {
+	// Mute and antiflood apply to every member except the bot owner. Group
+	// admins are not immune; otherwise a flooding admin bypasses control.
+	if isGroup && !isDono {
 		gid := chat.String()
 
 		// Mute check
@@ -283,6 +296,22 @@ func (c *Client) handleMessage(evt *events.Message) {
 			}
 			return
 		}
+
+		// Antiflood check
+		if c.db.GetGroupFeature(gid, "antiflood") && c.checkFlood(gid, permSender.String()) {
+			if isBotAdmin {
+				_ = c.DeleteMessage(chat, evt.Info.Sender, evt.Info.ID)
+			}
+			_ = c.db.SetMute(gid, permSender.String(), time.Now().Add(2*time.Minute).UnixMilli())
+			c.clearFlood(gid, permSender.String())
+			_ = c.SendText(chat, fmt.Sprintf("🌊 %s, devagar com o flood! Silenciado por 2 minutos.", "@"+permSender.User), permSender.String())
+			return
+		}
+	}
+
+	// Group passive protections
+	if isGroup && !isAdmin {
+		gid := chat.String()
 
 		// Antilink check
 		if c.db.GetGroupFeature(gid, "antilink") && hasLink(evt.Message, body) {
@@ -295,15 +324,6 @@ func (c *Client) handleMessage(evt *events.Message) {
 			} else {
 				logger.Yellow("[Antilink] erro ao apagar: %v", err)
 			}
-			return
-		}
-
-		// Antiflood check
-		if c.db.GetGroupFeature(gid, "antiflood") && c.checkFlood(gid, permSender.String()) {
-			if isBotAdmin {
-				_ = c.DeleteMessage(chat, evt.Info.Sender, evt.Info.ID)
-			}
-			_ = c.SendText(chat, fmt.Sprintf("🌊 %s, devagar com o flood!", "@"+permSender.User), permSender.String())
 			return
 		}
 

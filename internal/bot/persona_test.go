@@ -3,9 +3,45 @@ package bot
 import (
 	"strings"
 	"testing"
+	"time"
 
 	"nyxbot-go/internal/commands"
 )
+
+func TestCheckFloodThresholdAndReset(t *testing.T) {
+	c := &Client{flood: make(map[string][]time.Time)}
+	const group = "g@s.us"
+	const user = "u@s.whatsapp.net"
+
+	for i := 1; i < floodLimit; i++ {
+		if c.checkFlood(group, user) {
+			t.Fatalf("flood triggered early at message %d", i)
+		}
+	}
+	if !c.checkFlood(group, user) {
+		t.Fatalf("flood must trigger at message %d", floodLimit)
+	}
+
+	c.clearFlood(group, user)
+	if c.checkFlood(group, user) {
+		t.Fatal("counter must reset after clearFlood")
+	}
+}
+
+func TestCheckFloodWindowExpiry(t *testing.T) {
+	c := &Client{flood: make(map[string][]time.Time)}
+	const group = "g@s.us"
+	const user = "u@s.whatsapp.net"
+
+	// Old hits outside the window must not count.
+	c.flood[group+":"+user] = []time.Time{
+		time.Now().Add(-2 * floodWindow),
+		time.Now().Add(-2 * floodWindow),
+	}
+	if c.checkFlood(group, user) {
+		t.Fatal("stale hits outside flood window must be discarded")
+	}
+}
 
 func TestNaturalCommands(t *testing.T) {
 	reg := commands.NewRegistry()

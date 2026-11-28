@@ -78,3 +78,21 @@ func TestDBLifecycle(t *testing.T) {
 		t.Fatalf("postgres rebind failed: %s", got)
 	}
 }
+
+func TestAntifloodDefaultsOn(t *testing.T) {
+	d, err := Open(t.TempDir())
+	if err != nil {
+		t.Fatalf("Open failed: %v", err)
+	}
+	defer d.Close()
+
+	gid := "120363000000000000@g.us"
+	if !d.GetGroupFeature(gid, "antiflood") {
+		t.Fatal("antiflood must be enabled by default")
+	}
+	// An explicit off must still be respected.
+	_ = d.SetGroupFeature(gid, "antiflood", false)
+	if d.GetGroupFeature(gid, "antiflood") {
+		t.Fatal("explicit antiflood=off must be respected")
+	}
+}

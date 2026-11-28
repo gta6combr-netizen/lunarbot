@@ -469,7 +469,8 @@ func (d *DB) GetGroupFeature(groupID, feature string) bool {
 	var en int
 	err := d.queryRow(`SELECT enabled FROM group_features WHERE group_id = ? AND feature = ?`, groupID, feature).Scan(&en)
 	if err != nil {
-		if feature == "antidelete" || feature == "viewonce" {
+		switch feature {
+		case "antidelete", "viewonce", "antiflood":
 			return true
 		}
 		return false
