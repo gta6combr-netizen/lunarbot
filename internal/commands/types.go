@@ -29,6 +29,7 @@ type BotAPI interface {
 	InvalidateGroupCache(jid types.JID)
 	ResolvePN(jid types.JID) types.JID
 	SynthesizeVoice(text string) ([]byte, error)
+	AskGeminiWithMedia(prompt string, media []byte, mime string) (string, error)
 	Restart()
 }
 

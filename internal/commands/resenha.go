@@ -282,9 +282,21 @@ func registerResenha(r *Registry) {
 		Name: "ship", Aliases: []string{"casal", "compatibilidade"}, Category: "resenha",
 		Description: "Calcula compatibilidade entre duas pessoas",
 		Execute: func(ctx *Context) error {
-			t := resolveTarget(ctx)
-			if t.IsEmpty() {
-				return ctx.Reply("❗ Marca alguém pra eu shippar né, não tenho bola de cristal.")
+			p1 := ctx.Sender
+			p2 := resolveTarget(ctx)
+			if ctx.Message != nil && ctx.Message.ExtendedTextMessage != nil && ctx.Message.ExtendedTextMessage.ContextInfo != nil {
+				m := ctx.Message.ExtendedTextMessage.ContextInfo.MentionedJID
+				if len(m) >= 2 {
+					if j1, err := types.ParseJID(m[0]); err == nil {
+						if j2, err := types.ParseJID(m[1]); err == nil {
+							p1 = ctx.Bot.ResolvePN(j1).ToNonAD()
+							p2 = ctx.Bot.ResolvePN(j2).ToNonAD()
+						}
+					}
+				}
+			}
+			if p2.IsEmpty() {
+				return ctx.Reply("❗ Marca uma ou duas pessoas pra eu shippar! Ex: `.ship @pessoa` ou `.ship @p1 @p2`")
 			}
 			pct := randInt(0, 100)
 			heart := "💔"
@@ -299,9 +311,9 @@ func registerResenha(r *Registry) {
 				heart = "😬"
 				comment = "Meio torto, mas vai que..."
 			}
-			cap := fmt.Sprintf("%s *SHIP*\n%s + %s = *%d%%*\n%s", heart, mentionTag(ctx.Sender), mentionTag(t), pct, comment)
-			img, err := renderVersusCard("MODO CASAL", "COMPATIBILIDADE", "@"+ctx.Sender.User, "@"+t.User, fmt.Sprintf("%d%%", pct), comment, fetchAvatar(ctx, ctx.Sender), fetchAvatar(ctx, t), colRose)
-			return sendCard(ctx, img, err, cap, ctx.Sender.String(), t.String())
+			cap := fmt.Sprintf("%s *SHIP*\n%s + %s = *%d%%*\n%s", heart, mentionTag(p1), mentionTag(p2), pct, comment)
+			img, err := renderVersusCard("MODO CASAL", "COMPATIBILIDADE", "@"+p1.User, "@"+p2.User, fmt.Sprintf("%d%%", pct), comment, fetchAvatar(ctx, p1), fetchAvatar(ctx, p2), colRose)
+			return sendCard(ctx, img, err, cap, p1.String(), p2.String())
 		},
 	})
 

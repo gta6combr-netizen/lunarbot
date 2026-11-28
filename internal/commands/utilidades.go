@@ -130,7 +130,32 @@ func registerUtilidades(r *Registry) {
 					return ctx.Reply(catSB.String())
 				}
 				if !matched {
-					return ctx.Reply(fmt.Sprintf("❌ Categoria *%s* não encontrada.", ctx.Q))
+					if cmd := ctx.Registry.Get(strings.TrimPrefix(filter, ctx.Prefix)); cmd != nil {
+						aliases := "nenhum"
+						if len(cmd.Aliases) > 0 {
+							aliases = ctx.Prefix + strings.Join(cmd.Aliases, ", "+ctx.Prefix)
+						}
+						var flags []string
+						if cmd.Admin {
+							flags = append(flags, "Admin")
+						}
+						if cmd.Dono {
+							flags = append(flags, "Dono")
+						}
+						if cmd.Premium {
+							flags = append(flags, "VIP")
+						}
+						if cmd.OnlyGroup {
+							flags = append(flags, "Grupo")
+						}
+						perm := "Livre"
+						if len(flags) > 0 {
+							perm = strings.Join(flags, ", ")
+						}
+						return ctx.Reply(fmt.Sprintf("📘 *Comando:* `%s%s`\n📂 *Categoria:* %s\n📝 *Descrição:* %s\n🔁 *Aliases:* %s\n🔐 *Acesso:* %s",
+							ctx.Prefix, cmd.Name, cmd.Category, cmd.Description, aliases, perm))
+					}
+					return ctx.Reply(fmt.Sprintf("❌ Categoria ou comando *%s* não encontrado.", ctx.Q))
 				}
 				return nil
 			}
@@ -468,6 +493,80 @@ func registerUtilidades(r *Registry) {
 			_ = ctx.DB.SaveUser(u)
 			ctx.DB.AddCoins(target.String(), amount)
 			return ctx.Bot.SendText(ctx.From, fmt.Sprintf("💸 %s transferiu *%d %s* para %s!", mentionTag(ctx.Sender), amount, ctx.Config.Moeda.Simbolo, mentionTag(target)), ctx.Sender.String(), target.String())
+		},
+	})
+
+	r.Register(&Command{
+		Name: "resumir", Aliases: []string{"resumirchat", "tldr"}, Category: "utilidades",
+		Description: "Resume as últimas conversas do chat usando IA",
+		Execute: func(ctx *Context) error {
+			hist := ctx.DB.GetLunarHistory(ctx.From.String(), 30)
+			if len(hist) == 0 {
+				return ctx.Reply("📭 Ainda não há histórico suficiente neste chat.")
+			}
+			ctx.React("🧠")
+			var sb strings.Builder
+			for _, m := range hist {
+				sb.WriteString(m.Role + ": " + m.Content + "\n")
+			}
+			prompt := "Resuma a conversa abaixo em português brasileiro em até 4 tópicos curtos e diretos, destacando o assunto principal e quem falou o quê:\n\n" + sb.String()
+			out, err := ctx.Bot.AskGeminiWithMedia(prompt, nil, "")
+			if err != nil || out == "" {
+				return ctx.Reply("❌ Não consegui resumir agora.")
+			}
+			return ctx.Reply("📝 *RESUMO DO CHAT:*\n\n" + out)
+		},
+	})
+
+	r.Register(&Command{
+		Name: "transcrever", Aliases: []string{"transcribe", "ouvir"}, Category: "utilidades",
+		Description: "Transcreve um áudio respondido para texto",
+		Execute: func(ctx *Context) error {
+			data, kind, err := downloadContextMedia(ctx)
+			if err != nil || (kind != "audio" && kind != "video") {
+				return ctx.Reply("❗ Responda um áudio ou vídeo para transcrever.")
+			}
+			ctx.React("📝")
+			mime := "audio/ogg"
+			if kind == "video" {
+				mp3, err := runFFmpeg(ctx, data, "mp4", "mp3", []string{"-vn", "-ab", "128k"})
+				if err != nil {
+					return ctx.Reply("❌ Erro ao extrair áudio do vídeo.")
+				}
+				data = mp3
+				mime = "audio/mp3"
+			}
+			out, err := ctx.Bot.AskGeminiWithMedia("Transcreva exatamente o que foi dito neste áudio em português, sem inventar nada e sem comentários extras:", data, mime)
+			if err != nil || out == "" {
+				return ctx.Reply("❌ Não consegui transcrever este áudio.")
+			}
+			return ctx.Reply("🎙️ *Transcrição:*\n\n" + out)
+		},
+	})
+
+	r.Register(&Command{
+		Name: "quemusica", Aliases: []string{"shazam", "musicname"}, Category: "utilidades",
+		Description: "Identifica a música de um áudio ou vídeo",
+		Execute: func(ctx *Context) error {
+			data, kind, err := downloadContextMedia(ctx)
+			if err != nil || (kind != "audio" && kind != "video") {
+				return ctx.Reply("❗ Responda um áudio ou vídeo com música.")
+			}
+			ctx.React("🎵")
+			mime := "audio/ogg"
+			if kind == "video" {
+				mp3, err := runFFmpeg(ctx, data, "mp4", "mp3", []string{"-vn", "-ab", "128k"})
+				if err != nil {
+					return ctx.Reply("❌ Erro ao extrair áudio do vídeo.")
+				}
+				data = mp3
+				mime = "audio/mp3"
+			}
+			out, err := ctx.Bot.AskGeminiWithMedia("Identifique o nome da música e o artista/cantor que está tocando neste áudio. Responda curto: '🎵 Música: ... | Artista: ...'. Se não der para identificar, diga que não reconheceu.", data, mime)
+			if err != nil || out == "" {
+				return ctx.Reply("❌ Não consegui identificar a música.")
+			}
+			return ctx.Reply(out)
 		},
 	})
 

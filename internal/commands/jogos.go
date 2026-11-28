@@ -438,6 +438,38 @@ func registerJogos(r *Registry) {
 			return sendCard(ctx, img, err, renderVelha(g))
 		},
 	})
+
+	r.Register(&Command{
+		Name: "jokenpo", Aliases: []string{"ppt", "pedrapapeltesoura"}, Category: "jogos",
+		Description: "Pedra, papel ou tesoura contra a Lunar (.jokenpo pedra)",
+		Execute: func(ctx *Context) error {
+			choice := strings.ToLower(strings.TrimSpace(ctx.Q))
+			if choice != "pedra" && choice != "papel" && choice != "tesoura" {
+				return ctx.Reply("❗ Escolha: `.jokenpo pedra`, `.jokenpo papel` ou `.jokenpo tesoura`")
+			}
+			opts := []string{"pedra", "papel", "tesoura"}
+			botChoice := opts[randInt(0, 2)]
+			result := "Empate!"
+			accent := colAmber
+			if choice == botChoice {
+				result = "Empate! Ninguém ganhou."
+			} else if (choice == "pedra" && botChoice == "tesoura") ||
+				(choice == "papel" && botChoice == "pedra") ||
+				(choice == "tesoura" && botChoice == "papel") {
+				ctx.DB.AddCoins(ctx.Sender.String(), 25)
+				result = fmt.Sprintf("Você venceu! +25 %s", ctx.Config.Moeda.Simbolo)
+				accent = colEmerald
+			} else {
+				result = "Lunar venceu!"
+				accent = colRose
+			}
+			img, err := renderGameCard("JOKENPO", result, []string{
+				fmt.Sprintf("Você: %s   vs   Lunar: %s", strings.ToUpper(choice), strings.ToUpper(botChoice)),
+			}, accent)
+			cap := fmt.Sprintf("✊✋✌️ *JOKENPÔ*\nVocê: *%s* | Lunar: *%s*\n🏆 %s", choice, botChoice, result)
+			return sendCard(ctx, img, err, cap)
+		},
+	})
 }
 
 func HasVelhaTurn(chatID, senderJID string) bool {

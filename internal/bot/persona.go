@@ -768,7 +768,35 @@ func (c *Client) askLunarGemini(chatID, senderJID, senderName, body string, isDo
 			"maxOutputTokens": 2048,
 		},
 	}
+	return c.callGeminiREST(payload)
+}
 
+func (c *Client) AskGeminiWithMedia(prompt string, media []byte, mime string) (string, error) {
+	if c.cfg.GeminiAPIKey == "" {
+		return "", fmt.Errorf("GEMINI_API_KEY não configurada")
+	}
+	parts := []map[string]any{{"text": prompt}}
+	if len(media) > 0 && mime != "" {
+		parts = append(parts, map[string]any{
+			"inlineData": map[string]string{
+				"mimeType": mime,
+				"data":     base64.StdEncoding.EncodeToString(media),
+			},
+		})
+	}
+	payload := map[string]any{
+		"contents": []map[string]any{
+			{"role": "user", "parts": parts},
+		},
+		"generationConfig": map[string]any{
+			"temperature":     0.4,
+			"maxOutputTokens": 1024,
+		},
+	}
+	return c.callGeminiREST(payload)
+}
+
+func (c *Client) callGeminiREST(payload map[string]any) (string, error) {
 	raw, err := json.Marshal(payload)
 	if err != nil {
 		return "", err
