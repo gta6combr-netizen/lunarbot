@@ -1173,12 +1173,51 @@ func (c *Client) serperSearch(query string) (string, error) {
 	return strings.TrimSpace(sb.String()), nil
 }
 
-var searchCueRE = regexp.MustCompile(`(?i)\b(o que|quem|como|quando|onde|por que|porque|qual|quais|not[ií]cia|noticias|pre[cç]o|valor|cota[cç][aã]o|resultado|placar|jogo|partida|futebol|gols?|ao vivo|campeonato|classifica[cç][aã]o|tabela|score|hoje|agora|atual|recente|202[0-9]|busca|pesquisa|google|internet|site)\b`)
+// searchCueRE covers factual, current and how-to language across common topics.
+// A question mark also triggers search, so the list is not the only path in.
+var searchCueRE = regexp.MustCompile(`(?i)\b(` +
+	`o que|quem|como|quando|onde|por que|porque|qual|quais|quanto|quantos|quantas|qual[eé]|` +
+	`not[ií]cia|noticias|novidade|lan[cç]amento|lançamento|lan[cç]ado|estreiou|estreia|` +
+	`pre[cç]o|valor|cota[cç][aã]o|cambio|câmbio|d[oó]lar|euro|bitcoin|cripto|a[cç][aã]o|ação|bolsa|ibovespa|imposto|sal[aá]rio|` +
+	`resultado|placar|jogo|partida|futebol|gols?|ao vivo|campeonato|classifica[cç][aã]o|tabela|score|time|sele[cç][aã]o|champions|libertadores|copa|` +
+	`tempo|clima|chuva|temperatura|previs[aã]o|forecast|` +
+	`hoje|agora|atual|recente|ontem|amanh[aã]|semana|m[eê]s|ano|202[0-9]|` +
+	`busca|pesquisa|google|internet|site|p[aá]gina|link|endere[cç]o|url|` +
+	`receita|ingrediente|como fazer|como se faz|passo a passo|tutorial|dica|` +
+	`lei|regra|norma|direito|processo|documento|contrato|` +
+	`sa[uú]de|doen[cç]a|sintoma|rem[eé]dio|medicamento|vacina|` +
+	`cidade|pa[ií]s|estado|capital|popula[cç][aã]o|dist[aâ]ncia|rota|mapa|` +
+	`filme|s[eé]rie|m[uú]sica|album|` +
+	`[aá]lbum|artista|banda|jogo|lan[cç]amento|` +
+	`traduz|tradu[cç][aã]o|significa|significado|sin[oô]nimo|` +
+	`noticia|fato|dado|estat[ií]stica|dados|pesquisa|relat[oó]rio|` +
+	`quem ganhou|quem[eé]|o que e|o que é|pra que serve|para que serve|como funciona|` +
+	`aconteceu|ocorreu|noticiado|confirmado|oficial|fontes?)\b`)
 
-// needsWebSearch reports whether a message asks for current/factual info.
+// smallTalkRE is the short list of messages that must never hit a search API.
+var smallTalkRE = regexp.MustCompile(`(?i)^\s*(?:@\S+\s*)*(?:lunar\s+)?` +
+	`(?:oi|ol[aá]|eai|e a i|bom dia|boa tarde|boa noite|obrigad[oa]?|valeu|vlw|` +
+	`kkk+|haha+|lol|sim|n[aã]o|ok|beijo|abraco|abra[cç]o|amor|linda|bonita|` +
+	`tudo bem|td bem|como vai|sil[eê]ncio|opa|ei|oi tudo|fala|chefe)\b[\s!?.,:;\-]*$`)
+
+// needsWebSearch reports whether a message should trigger a live search.
 func needsWebSearch(body string) bool {
 	trimmed := strings.TrimSpace(body)
-	return trimmed != "" && searchCueRE.MatchString(trimmed)
+	if trimmed == "" {
+		return false
+	}
+	// Placeholders generated for media/quoted messages are not questions.
+	if strings.HasPrefix(trimmed, "(") {
+		return false
+	}
+	hasQuestion := strings.Contains(trimmed, "?")
+	cleaned := strings.TrimSpace(lunarMentionRE.ReplaceAllString(atMentionRE.ReplaceAllString(trimmed, " "), " "))
+	cleaned = strings.Trim(cleaned, " \t\r\n,:;-.@")
+	if cleaned == "" || smallTalkRE.MatchString(cleaned) {
+		return false
+	}
+	lower := strings.ToLower(cleaned)
+	return hasQuestion || searchCueRE.MatchString(lower)
 }
 
 func lunarFallbackReply(senderName, body string, isDono bool, ownerName string) string {

@@ -233,12 +233,21 @@ func TestNeedsWebSearch(t *testing.T) {
 		"placar do jogo do Palmeiras",
 		"@Lunar placar do jogo do Palmeiras",
 		"score ao vivo do meu time",
+		"previsão do tempo em São Paulo",
+		"quantos habitantes tem o Brasil",
+		"quem ganhou a libertadores",
+		"como faço um bolo de chocolate",
+		"qual o significado de saudade",
+		"cotação do dólar hoje",
+		"tem alguma novidade sobre o iPhone",
+		"receita de strogonoff",
+		"confirma isso aí?",
 	} {
 		if !needsWebSearch(s) {
 			t.Errorf("expected web search for %q", s)
 		}
 	}
-	for _, s := range []string{"oi", "boa noite", "kkkk", "vazaabetes", ""} {
+	for _, s := range []string{"oi", "boa noite", "kkkk", "vazaabetes", "", "@Lunar oi", "Lunar bom dia", "obrigado!", "tudo bem?", "como vai?"} {
 		if needsWebSearch(s) {
 			t.Errorf("did not expect web search for %q", s)
 		}
