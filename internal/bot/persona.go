@@ -893,6 +893,7 @@ func (c *Client) askLunarGemini(chatID, senderJID, senderName, body string, isDo
 			"parts": []map[string]string{{"text": systemPrompt}},
 		},
 		"contents": contents,
+		"tools":    []map[string]any{{"google_search": map[string]any{}}},
 		"generationConfig": map[string]any{
 			"temperature":     0.85,
 			"maxOutputTokens": 2048,
@@ -927,6 +928,31 @@ func (c *Client) AskGeminiWithMedia(prompt string, media []byte, mime string) (s
 }
 
 func (c *Client) callGeminiREST(payload map[string]any) (string, error) {
+	text, err := c.callGeminiModels(payload)
+	if err == nil && text != "" {
+		return text, nil
+	}
+	// Google Search grounding is model-dependent. If every model rejected the
+	// tools field, retry without it so the bot still answers from knowledge.
+	if _, hasTools := payload["tools"]; hasTools {
+		plain := make(map[string]any, len(payload))
+		for k, v := range payload {
+			if k != "tools" {
+				plain[k] = v
+			}
+		}
+		if plainText, plainErr := c.callGeminiModels(plain); plainErr == nil && plainText != "" {
+			logger.Yellow("[Lunar Search] grounding unavailable, replied without it")
+			return plainText, nil
+		}
+	}
+	if err == nil {
+		err = fmt.Errorf("empty gemini response")
+	}
+	return "", err
+}
+
+func (c *Client) callGeminiModels(payload map[string]any) (string, error) {
 	raw, err := json.Marshal(payload)
 	if err != nil {
 		return "", err
@@ -988,8 +1014,13 @@ func (c *Client) callGeminiREST(payload map[string]any) (string, error) {
 			continue
 		}
 
-		text := strings.TrimSpace(parsed.Candidates[0].Content.Parts[0].Text)
-		if text != "" {
+		var textParts []string
+		for _, p := range parsed.Candidates[0].Content.Parts {
+			if t := strings.TrimSpace(p.Text); t != "" {
+				textParts = append(textParts, t)
+			}
+		}
+		if text := strings.Join(textParts, " "); text != "" {
 			return text, nil
 		}
 	}

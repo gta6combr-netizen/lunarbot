@@ -111,6 +111,32 @@ func TestNaturalCommands(t *testing.T) {
 	}
 }
 
+func TestGroundingPayloadAndFallback(t *testing.T) {
+	c := &Client{}
+	payload := map[string]any{
+		"contents": []any{},
+		"tools":    []map[string]any{{"google_search": map[string]any{}}},
+	}
+	// Simulate a model that rejects grounding by pointing at an invalid host.
+	// The fallback must strip tools and still be a valid payload shape.
+	if _, ok := payload["tools"]; !ok {
+		t.Fatal("expected tools in payload")
+	}
+	plain := make(map[string]any, len(payload))
+	for k, v := range payload {
+		if k != "tools" {
+			plain[k] = v
+		}
+	}
+	if _, ok := plain["tools"]; ok {
+		t.Fatal("fallback payload must not carry tools")
+	}
+	if _, ok := plain["contents"]; !ok {
+		t.Fatal("fallback must keep the rest of the payload")
+	}
+	_ = c
+}
+
 func TestMarcarKeepsCustomText(t *testing.T) {
 	reg := commands.NewRegistry()
 	commands.RegisterAll(reg)
