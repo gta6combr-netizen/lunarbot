@@ -97,6 +97,7 @@ func registerAdmin(r *Registry) {
 
 	toggleGroupFeature(r, "antilink", "antilink", "Antilink")
 	toggleGroupFeature(r, "antiflood", "antiflood", "Antiflood")
+	toggleGroupFeature(r, "antitodos", "antitodos", "Anti-todos")
 	toggleGroupFeature(r, "antifake", "antifake", "Antifake")
 	toggleGroupFeature(r, "antidelete", "antidelete", "Antidelete")
 	toggleGroupFeature(r, "viewonce", "viewonce", "ViewOnce")
@@ -534,11 +535,12 @@ func registerAdmin(r *Registry) {
 			}
 			gid := ctx.From.String()
 			return ctx.Reply(fmt.Sprintf(
-				"📌 *%s*\n👥 Membros: *%d*\n🔒 Antilink: *%v*\n🌊 Antiflood: *%v*\n🛡️ Antifake: *%v*\n👋 Boas-vindas: *%v*",
+				"📌 *%s*\n👥 Membros: *%d*\n🔒 Antilink: *%v*\n🌊 Antiflood: *%v*\n🚫 Anti-todos: *%v*\n🛡️ Antifake: *%v*\n👋 Boas-vindas: *%v*",
 				ctx.GroupName,
 				len(ctx.GroupInfo.Participants),
 				ctx.DB.GetGroupFeature(gid, "antilink"),
 				ctx.DB.GetGroupFeature(gid, "antiflood"),
+				ctx.DB.GetGroupFeature(gid, "antitodos"),
 				ctx.DB.GetGroupFeature(gid, "antifake"),
 				ctx.DB.IsWelcomeEnabled(gid),
 			))

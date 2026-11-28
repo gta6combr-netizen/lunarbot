@@ -87,12 +87,14 @@ func TestAntifloodDefaultsOn(t *testing.T) {
 	defer d.Close()
 
 	gid := "120363000000000000@g.us"
-	if !d.GetGroupFeature(gid, "antiflood") {
-		t.Fatal("antiflood must be enabled by default")
-	}
-	// An explicit off must still be respected.
-	_ = d.SetGroupFeature(gid, "antiflood", false)
-	if d.GetGroupFeature(gid, "antiflood") {
-		t.Fatal("explicit antiflood=off must be respected")
+	for _, feature := range []string{"antiflood", "antitodos"} {
+		if !d.GetGroupFeature(gid, feature) {
+			t.Fatalf("%s must be enabled by default", feature)
+		}
+		// An explicit off must still be respected.
+		_ = d.SetGroupFeature(gid, feature, false)
+		if d.GetGroupFeature(gid, feature) {
+			t.Fatalf("explicit %s=off must be respected", feature)
+		}
 	}
 }

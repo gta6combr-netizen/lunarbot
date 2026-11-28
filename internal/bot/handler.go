@@ -327,6 +327,15 @@ func (c *Client) handleMessage(evt *events.Message) {
 			return
 		}
 
+		// Anti-todos: regular members cannot mention everyone.
+		if c.db.GetGroupFeature(gid, "antitodos") && atAllRE.MatchString(body) {
+			if isBotAdmin {
+				_ = c.DeleteMessage(chat, evt.Info.Sender, evt.Info.ID)
+			}
+			_ = c.SendText(chat, fmt.Sprintf("🚫 %s, apenas admins podem marcar todos.", "@"+permSender.User), permSender.String())
+			return
+		}
+
 		// Autoreply check
 		if body != "" {
 			lower := strings.ToLower(body)
