@@ -94,7 +94,7 @@ func TestMarcarKeepsCustomText(t *testing.T) {
 
 func TestAdaptivePersonaPrompt(t *testing.T) {
 	normal := buildLunarSystemPrompt("LCSX", false, nil, nil, "")
-	for _, phrase := range []string{"ADAPTÁVEL", "SEM patada", "Seja esperta", "MEMCHAT:"} {
+	for _, phrase := range []string{"ADAPTÁVEL", "Você é BOA", "SEM patada", "pense antes de responder", "nunca invente informação", "MEMCHAT:"} {
 		if !strings.Contains(normal, phrase) {
 			t.Errorf("normal prompt missing %q", phrase)
 		}
