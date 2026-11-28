@@ -1,6 +1,7 @@
 package bot
 
 import (
+	"strings"
 	"testing"
 
 	"nyxbot-go/internal/commands"
@@ -24,6 +25,9 @@ func TestNaturalCommands(t *testing.T) {
 		{"lunar toca matue", "play", true},
 		{"lunar ping", "ping", true},
 		{"lunar oi tudo bem?", "", false},
+		// Plain reply to Lunar must stay conversation, not fire a command.
+		{"Dono kkkk legal eu tou nem ai pra vc e pra seu dono e melhor vc ficar quietinha so sabe arrumar confusao", "", false},
+		{"dono", "", false},
 	}
 
 	for _, tc := range cases {
@@ -31,6 +35,37 @@ func TestNaturalCommands(t *testing.T) {
 		if ok != tc.ok || cmd != tc.want {
 			t.Errorf("parseNaturalCommand(%q) = (%q, %v), want (%q, %v)", tc.input, cmd, ok, tc.want, tc.ok)
 		}
+	}
+}
+
+func TestAdaptivePersonaPrompt(t *testing.T) {
+	normal := buildLunarSystemPrompt("LCSX", false, nil, nil, "")
+	for _, phrase := range []string{"ADAPTÁVEL", "SEM patada", "Seja esperta", "MEMCHAT:"} {
+		if !strings.Contains(normal, phrase) {
+			t.Errorf("normal prompt missing %q", phrase)
+		}
+	}
+	if !strings.Contains(normal, "NÃO é seu dono") {
+		t.Error("non-owner prompt must state the sender is not the owner")
+	}
+	owner := buildLunarSystemPrompt("LCSX", true, nil, nil, "")
+	if !strings.Contains(owner, "É O SEU DONO") {
+		t.Error("owner prompt must mark sender as owner")
+	}
+}
+
+func TestMemoryTagExtraction(t *testing.T) {
+	text := "oi, lembrado [MEM:se chama Lucas] e [MEMCHAT:o grupo é o dos padres]"
+	if got := aiMemTagRE.FindAllStringSubmatch(text, -1); len(got) != 1 || got[0][1] != "se chama Lucas" {
+		t.Errorf("MEM extraction = %v", got)
+	}
+	if got := aiChatMemTagRE.FindAllStringSubmatch(text, -1); len(got) != 1 || got[0][1] != "o grupo é o dos padres" {
+		t.Errorf("MEMCHAT extraction = %v", got)
+	}
+	stripped := strings.TrimSpace(aiChatMemTagRE.ReplaceAllString(aiMemTagRE.ReplaceAllString(text, ""), ""))
+	fields := strings.Fields(stripped)
+	if len(fields) != 3 || fields[0] != "oi," || fields[1] != "lembrado" || fields[2] != "e" {
+		t.Errorf("stripped reply = %q", stripped)
 	}
 }
 

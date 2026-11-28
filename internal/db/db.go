@@ -928,7 +928,7 @@ func (d *DB) AppendLunarHistory(chatID, role, content string, keepMax int) {
 		return
 	}
 	if keepMax <= 0 {
-		keepMax = 30
+		keepMax = 160
 	}
 	d.mu.Lock()
 	defer d.mu.Unlock()
@@ -955,7 +955,7 @@ func (d *DB) AddLunarMemory(scopeID, fact string) error {
 	_, err := d.exec(`INSERT INTO lunar_memories (scope_id, fact, created_at) VALUES (?, ?, ?) ON CONFLICT(scope_id, fact) DO NOTHING`,
 		scopeID, fact, time.Now().UnixMilli())
 	if err == nil {
-		_, _ = d.exec(`DELETE FROM lunar_memories WHERE scope_id = ? AND id NOT IN (SELECT id FROM lunar_memories WHERE scope_id = ? ORDER BY id DESC LIMIT 50)`,
+		_, _ = d.exec(`DELETE FROM lunar_memories WHERE scope_id = ? AND id NOT IN (SELECT id FROM lunar_memories WHERE scope_id = ? ORDER BY id DESC LIMIT 200)`,
 			scopeID, scopeID)
 	}
 	return err
@@ -966,7 +966,7 @@ func (d *DB) GetLunarMemories(scopeID string, limit int) []string {
 		return nil
 	}
 	if limit <= 0 {
-		limit = 20
+		limit = 200
 	}
 	d.mu.RLock()
 	defer d.mu.RUnlock()
