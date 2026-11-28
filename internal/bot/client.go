@@ -55,6 +55,9 @@ type Client struct {
 	floodMu sync.Mutex
 	flood   map[string][]time.Time
 
+	repeatMu sync.Mutex
+	repeat   map[string]repeatTrack
+
 	msgQueue chan *events.Message
 
 	restartFn func()
@@ -96,6 +99,7 @@ func NewClient(cfg *config.Config, database *db.DB, reg *commands.Registry, useC
 		groupCache: make(map[types.JID]groupCacheEntry),
 		seen:       make(map[string]time.Time),
 		flood:      make(map[string][]time.Time),
+		repeat:     make(map[string]repeatTrack),
 		restartFn:  restartFn,
 	}
 	c.initQueue()

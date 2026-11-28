@@ -170,6 +170,47 @@ func (c *Client) clearFlood(groupID, userID string) {
 	c.floodMu.Unlock()
 }
 
+const (
+	repeatWindow   = 30 * time.Second
+	repeatLimit    = 3
+	repeatMinChars = 2
+)
+
+type repeatTrack struct {
+	text  string
+	count int
+	until time.Time
+}
+
+// isRepeat reports whether the same short message is being sent over and over
+// by the same person. Short greetings ("oi") are the common case.
+func (c *Client) isRepeat(groupID, userID, text string) bool {
+	text = strings.TrimSpace(text)
+	if len([]rune(text)) < repeatMinChars {
+		return false
+	}
+	key := groupID + ":" + userID
+	now := time.Now()
+	c.repeatMu.Lock()
+	defer c.repeatMu.Unlock()
+	tr := c.repeat[key]
+	if tr.text != text || now.After(tr.until) {
+		c.repeat[key] = repeatTrack{text: text, count: 1, until: now.Add(repeatWindow)}
+		return false
+	}
+	tr.count++
+	tr.until = now.Add(repeatWindow)
+	c.repeat[key] = tr
+	return tr.count >= repeatLimit
+}
+
+// clearRepeatReset drops the streak after the bot refuses to answer.
+func (c *Client) clearRepeat(groupID, userID string) {
+	c.repeatMu.Lock()
+	delete(c.repeat, groupID+":"+userID)
+	c.repeatMu.Unlock()
+}
+
 func samePhone(a, b string) bool {
 	da := config.CleanNumber(a)
 	db := config.CleanNumber(b)
@@ -378,6 +419,12 @@ func (c *Client) handleMessage(evt *events.Message) {
 					c.executeCommand(evt, cmd, chat, permSender, isGroup, isDono, isAdmin, isSuperAdmin, isBotAdmin, isVip, groupInfo, groupName, prefix, cmdName, args, q, body)
 					return
 				}
+			}
+			// Stop answering the same line over and over. Admins and the
+			// owner are free to repeat themselves.
+			if isGroup && !isAdmin && !isDono && c.isRepeat(chat.String(), permSender.String(), body) {
+				c.clearRepeat(chat.String(), permSender.String())
+				return
 			}
 			if aiCmd, aiArgs, aiQ := c.replyAsLunar(evt, evt.Info.PushName, body, isDono); aiCmd != "" {
 				if cmd := c.registry.Get(aiCmd); cmd != nil {

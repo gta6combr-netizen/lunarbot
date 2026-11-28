@@ -28,6 +28,39 @@ func TestCheckFloodThresholdAndReset(t *testing.T) {
 	}
 }
 
+func TestIsRepeatOnlyOnSameText(t *testing.T) {
+	c := &Client{repeat: make(map[string]repeatTrack)}
+	const group = "g@s.us"
+	const user = "u@s.whatsapp.net"
+
+	if c.isRepeat(group, user, "oi") {
+		t.Fatal("first message cannot be a repeat")
+	}
+	if c.isRepeat(group, user, "oi") {
+		t.Fatal("second message cannot be a repeat")
+	}
+	if !c.isRepeat(group, user, "oi") {
+		t.Fatal("third identical message must be a repeat")
+	}
+
+	// A different message resets the streak.
+	if c.isRepeat(group, user, "ola") {
+		t.Fatal("different text must reset the streak")
+	}
+	if c.isRepeat(group, user, "ola") {
+		t.Fatal("second different message cannot be a repeat")
+	}
+}
+
+func TestIsRepeatIgnoresTinyMessages(t *testing.T) {
+	c := &Client{repeat: make(map[string]repeatTrack)}
+	for i := 0; i < 5; i++ {
+		if c.isRepeat("g", "u", "?") {
+			t.Fatal("one-character messages must not count as repetition")
+		}
+	}
+}
+
 func TestCheckFloodWindowExpiry(t *testing.T) {
 	c := &Client{flood: make(map[string][]time.Time)}
 	const group = "g@s.us"
