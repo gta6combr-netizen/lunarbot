@@ -54,6 +54,32 @@ func TestAdaptivePersonaPrompt(t *testing.T) {
 	}
 }
 
+func TestClassifyTone(t *testing.T) {
+	neutral := []string{"Oi", "oi tudo bem?", "Obrigado!", "kkkk", "boa noite", "Oi, tudo bem?"}
+	for _, s := range neutral {
+		if !classifyTone(s) {
+			t.Errorf("classifyTone(%q) = false, want true (neutral)", s)
+		}
+	}
+	aggressive := []string{"vai se fuder", "seu otário", "cala a boca burra", "que merda"}
+	for _, s := range aggressive {
+		if classifyTone(s) {
+			t.Errorf("classifyTone(%q) = true, want false (aggressive)", s)
+		}
+	}
+}
+
+func TestToneLockForNeutralMessage(t *testing.T) {
+	prompt := buildLunarSystemPrompt("LCSX", false, nil, nil, "", "Oi")
+	if !strings.Contains(prompt, "TRAVA DE TOM") {
+		t.Error("neutral message must add an anti-jab tone lock")
+	}
+	aggressive := buildLunarSystemPrompt("LCSX", false, nil, nil, "", "vai se fuder")
+	if strings.Contains(aggressive, "TRAVA DE TOM") {
+		t.Error("aggressive message must not add the neutral tone lock")
+	}
+}
+
 func TestMemoryTagExtraction(t *testing.T) {
 	text := "oi, lembrado [MEM:se chama Lucas] e [MEMCHAT:o grupo é o dos padres]"
 	if got := aiMemTagRE.FindAllStringSubmatch(text, -1); len(got) != 1 || got[0][1] != "se chama Lucas" {

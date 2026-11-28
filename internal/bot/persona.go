@@ -562,7 +562,44 @@ func (c *Client) commandCatalog() string {
 	return strings.Join(items, ", ")
 }
 
-func buildLunarSystemPrompt(ownerName string, isDono bool, userFacts, chatFacts []string, cmdCatalog string) string {
+// classifyTone detects whether the incoming message is neutral/friendly.
+// For those, the reply must stay warm and never turn into an unprovoked jab,
+// regardless of how aggressive the stored conversation history looks.
+func classifyTone(body string) (neutral bool) {
+	lower := strings.ToLower(strings.TrimSpace(body))
+	if lower == "" {
+		return true
+	}
+	// Fold accents so "otário" matches "otario" in the word lists below.
+	lower = strings.NewReplacer(
+		"á", "a", "à", "a", "ã", "a", "â", "a", "é", "e", "ê", "e",
+		"í", "i", "ó", "o", "ô", "o", "ú", "u", "ç", "c",
+	).Replace(lower)
+	aggressive := []string{
+		"merda", "porra", "caralho", "fdp", "otario", "otária", "idiota", "burro",
+		"burra", "chata", "cala a boca", "se fuder", "vai se fuder", "bosta",
+		"desgraca", "filho da puta", "cu", "bunda", "trouxa", "imbecil", "estupido",
+	}
+	for _, w := range aggressive {
+		if strings.Contains(lower, w) {
+			return false
+		}
+	}
+	// Short greetings, thanks and light banter are always neutral.
+	neutralStarts := []string{
+		"oi", "ola", "eai", "e a i", "oi tudo", "bom dia", "boa tarde",
+		"boa noite", "obrigad", "valeu", "vlw", "tudo bem", "td bem", "como vai",
+		"beijo", "abraco", "amor", "linda", "bonita", " legal", "kkk",
+	}
+	for _, p := range neutralStarts {
+		if strings.HasPrefix(lower, p) || strings.Contains(lower, p) {
+			return true
+		}
+	}
+	return len([]rune(lower)) <= 40 && !strings.Contains(lower, "?")
+}
+
+func buildLunarSystemPrompt(ownerName string, isDono bool, userFacts, chatFacts []string, cmdCatalog string, incomingBody ...string) string {
 	if ownerName == "" {
 		ownerName = "meu dono"
 	}
@@ -591,8 +628,13 @@ func buildLunarSystemPrompt(ownerName string, isDono bool, userFacts, chatFacts 
 	if cmdCatalog != "" {
 		memCtx += " CATÁLOGO REAL DE COMANDOS DO BOT (use para explicar comandos com precisão, sem inventar): " + cmdCatalog + "."
 	}
+	toneLock := ""
+	if len(incomingBody) > 0 && classifyTone(incomingBody[0]) {
+		toneLock = "TRAVA DE TOM: a mensagem que chegou agora é NEUTRA/AMIGÁVEL. Responda de forma calorosa e normal, SEM patada, SEM deboche e SEM xingo, mesmo que o histórico da conversa tenha piadas agressivas. Nunca responda atravessado pra quem só mandou 'oi', cumprimento ou frase leve. "
+	}
 	return "Você é a Lunar, uma garota brasileira real conversando no WhatsApp. " +
 		"Escreva exatamente como uma pessoa real no zap: frases curtas e completas (1 a 2 frases, NUNCA deixe uma frase pela metade), sem listas ou formatação de robô, usando risadas naturais (kkk, kkkk, mds) e gírias leves quando combinar. " +
+		toneLock +
 		"Seja esperta: leia o contexto da conversa, entenda piadas, ironia e indiretas e responda de forma coerente com o que foi dito antes — nunca repita o que já disse e nunca dê resposta genérica de robô. Se fizerem uma pergunta, responda o que perguntaram; se não entender, peça pra explicar de boa. " +
 		"Se mandarem imagem ou figurinha, comente diretamente sobre o que você vê nela (meme, texto, expressão, zoeira) como uma pessoa reagindo no zap. " +
 		"Nunca finja que está gravando ou que vai mandar depois (não diga 'tô gravando', 'calma aí que já mando') — responda direto o que você quer dizer ou o que pediram pra você falar. " +
@@ -637,7 +679,7 @@ func (c *Client) askLunarGeminiLive(chatID, senderJID, senderName, body string, 
 		"setup": map[string]any{
 			"model": "models/gemini-3.8-live",
 			"systemInstruction": map[string]any{
-				"parts": []map[string]string{{"text": buildLunarSystemPrompt(c.cfg.NomeDoDono, isDono, userFacts, chatFacts, c.commandCatalog())}},
+				"parts": []map[string]string{{"text": buildLunarSystemPrompt(c.cfg.NomeDoDono, isDono, userFacts, chatFacts, c.commandCatalog(), body)}},
 			},
 			"generationConfig": map[string]any{
 				"responseModalities": []string{"AUDIO"},
@@ -746,7 +788,7 @@ func (c *Client) askLunarGeminiLive(chatID, senderJID, senderName, body string, 
 
 func (c *Client) askLunarGemini(chatID, senderJID, senderName, body string, isDono bool, imgData []byte, imgMime string) (string, error) {
 	hist, userFacts, chatFacts := c.loadLunarContext(chatID, senderJID)
-	systemPrompt := buildLunarSystemPrompt(c.cfg.NomeDoDono, isDono, userFacts, chatFacts, c.commandCatalog())
+	systemPrompt := buildLunarSystemPrompt(c.cfg.NomeDoDono, isDono, userFacts, chatFacts, c.commandCatalog(), body)
 
 	contents := make([]map[string]any, 0, len(hist)+1)
 	for _, h := range hist {
