@@ -172,6 +172,15 @@ func registerDownloads(r *Registry) {
 			ctx.React("🎵")
 
 			vid, err := extractOrSearchYouTubeID(ctx.Q)
+			if err != nil || vid == "" {
+				// HTML scrape can go stale; fall back to yt-dlp's own search.
+				if v, serr := SearchYouTubeIDViaYtDlp(ctx.Q); serr == nil && v != "" {
+					vid, err = v, nil
+				}
+			}
+
+			var audio []byte
+			var meta ytMeta
 			if err == nil && vid != "" {
 				type audioRes struct {
 					data []byte
@@ -187,7 +196,28 @@ func registerDownloads(r *Registry) {
 					audioCh <- audioRes{nil, fmt.Errorf("no rapidapi key")}
 				}
 
-				meta := fetchYouTubeMeta(vid)
+				meta = fetchYouTubeMeta(vid)
+				res := <-audioCh
+				if res.err == nil && len(res.data) > 0 {
+					audio = res.data
+				}
+			}
+
+			// Only send the cover once the audio is guaranteed, so a failed
+			// download never leaves the user with a cover and no song.
+			if len(audio) == 0 {
+				query := ctx.Q
+				if !strings.HasPrefix(query, "http") {
+					query = "ytsearch1:" + query
+				}
+				data, derr := FindAudioFromYtDlp(ctx.Config.RootDir, query)
+				if derr != nil {
+					return ctx.Reply("❌ Erro ao baixar: " + derr.Error())
+				}
+				audio = data
+			}
+
+			if err == nil && vid != "" {
 				thumb, _ := httpGetBytes(meta.ThumbURL)
 				ytURL := "https://youtu.be/" + vid
 
@@ -209,34 +239,9 @@ func registerDownloads(r *Registry) {
 				} else {
 					_ = ctx.Reply(capSB.String())
 				}
-
-				res := <-audioCh
-				if res.err == nil && len(res.data) > 0 {
-					return ctx.SendAudio(res.data, false)
-				}
 			}
 
-			query := ctx.Q
-			if !strings.HasPrefix(query, "http") {
-				query = "ytsearch1:" + query
-			}
-			outTmpl := filepath.Join(ctx.Config.RootDir, "temp", fmt.Sprintf("play_%d.%%(ext)s", time.Now().UnixNano()))
-			cmd := exec.Command(findYtDlp(), "--extractor-args", "youtube:player_client=android", "-x", "--audio-format", "mp3", "--max-filesize", "25M", "-o", outTmpl, query)
-			if out, err := cmd.CombinedOutput(); err != nil {
-				return ctx.Reply("❌ Erro ao baixar: " + string(out))
-			}
-
-			pattern := strings.Replace(outTmpl, "%(ext)s", "*", 1)
-			matches, _ := filepath.Glob(pattern)
-			if len(matches) == 0 {
-				return ctx.Reply("❌ Arquivo de áudio não encontrado.")
-			}
-			defer os.Remove(matches[0])
-			data, err := os.ReadFile(matches[0])
-			if err != nil {
-				return ctx.Reply("❌ Erro ao ler arquivo.")
-			}
-			return ctx.SendAudio(data, false)
+			return ctx.SendAudio(audio, false)
 		},
 	})
 
