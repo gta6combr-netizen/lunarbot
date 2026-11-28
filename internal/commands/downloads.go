@@ -241,6 +241,7 @@ func registerDownloads(r *Registry) {
 				}
 			}
 
+			_ = ctx.Reply("✅ Baixado! Mandando o áudio...")
 			return ctx.SendAudio(audio, false)
 		},
 	})
