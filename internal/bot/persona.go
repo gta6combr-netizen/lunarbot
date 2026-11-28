@@ -862,7 +862,15 @@ func (c *Client) askLunarGemini(chatID, senderJID, senderName, body string, isDo
 
 	// External search runs only for fact-seeking messages and never blocks the
 	// reply if an API fails. Tavily and Serper are both injected when present.
-	if needsWebSearch(body) {
+	shouldSearch := needsWebSearch(body)
+	if shouldSearch {
+		logger.Yellow("[Lunar Search] searching for: %s", body)
+		// Live facts must not be answered from stale history that repeats an
+		// old (often wrong) answer to the same question.
+		const recentTurns = 6
+		if len(hist) > recentTurns {
+			hist = hist[len(hist)-recentTurns:]
+		}
 		var searchBlocks []string
 		if c.cfg.TavilyAPIKey != "" {
 			if searchCtx, err := c.tavilySearch(body); err == nil && searchCtx != "" {
@@ -885,6 +893,7 @@ func (c *Client) askLunarGemini(chatID, senderJID, senderName, body string, isDo
 				"VOCÊ ACABOU DE FAZER UMA BUSCA NA INTERNET EM TEMPO REAL — você TEM acesso à internet agora. " +
 				"Nunca diga que não tem acesso à internet, que não consegue buscar ou que é só uma IA. " +
 				"Use SOMENTE os dados abaixo para responder o que foi perguntado. " +
+				"IGNORE completamente qualquer resposta antiga sobre esse assunto que apareça no histórico da conversa — ela pode estar errada e desatualizada. Nunca repita frases que você já disse antes. " +
 				"Nunca invente data, hora, placar, resultado ou qualquer fato que não esteja escrito nesses dados. " +
 				"Se os dados não trouxerem a informação pedida (por exemplo um placar ao vivo), diga de boa que não consegui pegar o dado agora — mas NUNCA invente um jogo futuro, data ou resultado. " +
 				strings.Join(searchBlocks, "\n\n") +
