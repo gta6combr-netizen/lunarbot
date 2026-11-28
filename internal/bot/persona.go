@@ -860,6 +860,18 @@ func (c *Client) askLunarGemini(chatID, senderJID, senderName, body string, isDo
 	hist, userFacts, chatFacts := c.loadLunarContext(chatID, senderJID)
 	systemPrompt := buildLunarSystemPrompt(c.cfg.NomeDoDono, isDono, userFacts, chatFacts, c.commandCatalog(), body)
 
+	// Tavily is a reliable supplement to Gemini grounding: it runs only for
+	// fact-seeking messages and never blocks the reply if the API fails.
+	if c.cfg.TavilyAPIKey != "" && needsWebSearch(body) {
+		if searchCtx, err := c.tavilySearch(body); err == nil && searchCtx != "" {
+			systemPrompt += "\n\nCONTEXTO DE BUSCA NA INTERNET (Tavily):\n" + searchCtx +
+				"\nUse esse contexto para responder com informação atual. Se o contexto não contiver a resposta, diga que não encontrou e não invente."
+			logger.Green("[Lunar Search] Tavily context injected")
+		} else if err != nil {
+			logger.Yellow("[Lunar Search] Tavily failed: %v", err)
+		}
+	}
+
 	contents := make([]map[string]any, 0, len(hist)+1)
 	for _, h := range hist {
 		contents = append(contents, map[string]any{
@@ -1028,6 +1040,73 @@ func (c *Client) callGeminiModels(payload map[string]any) (string, error) {
 		lastErr = fmt.Errorf("empty gemini response")
 	}
 	return "", lastErr
+}
+
+// tavilySearch queries Tavily and returns compact snippets for prompt context.
+func (c *Client) tavilySearch(query string) (string, error) {
+	apiKey := c.cfg.TavilyAPIKey
+	if apiKey == "" || strings.TrimSpace(query) == "" {
+		return "", fmt.Errorf("tavily: missing key or query")
+	}
+	body, _ := json.Marshal(map[string]any{
+		"api_key":        apiKey,
+		"query":          query,
+		"search_depth":   "basic",
+		"max_results":    5,
+		"include_answer": true,
+		"topic":          "general",
+	})
+	ctx, cancel := context.WithTimeout(context.Background(), 12*time.Second)
+	defer cancel()
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, "https://api.tavily.com/search", bytes.NewReader(body))
+	if err != nil {
+		return "", err
+	}
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Authorization", "Bearer "+apiKey)
+	resp, err := personaHTTP.Do(req)
+	if err != nil {
+		return "", err
+	}
+	defer resp.Body.Close()
+	raw, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+	if err != nil {
+		return "", err
+	}
+	if resp.StatusCode != http.StatusOK {
+		return "", fmt.Errorf("tavily HTTP %d: %s", resp.StatusCode, string(raw[:min(len(raw), 160)]))
+	}
+	var result struct {
+		Answer  string `json:"answer"`
+		Results []struct {
+			Title   string `json:"title"`
+			Content string `json:"content"`
+			URL     string `json:"url"`
+		} `json:"results"`
+	}
+	if err := json.Unmarshal(raw, &result); err != nil {
+		return "", err
+	}
+	var sb strings.Builder
+	if answer := strings.TrimSpace(result.Answer); answer != "" {
+		sb.WriteString("Resumo da busca: " + answer + "\n")
+	}
+	for _, r := range result.Results {
+		content := strings.TrimSpace(r.Content)
+		if len([]rune(content)) > 240 {
+			content = string([]rune(content)[:240]) + "..."
+		}
+		sb.WriteString(fmt.Sprintf("- %s: %s (%s)\n", r.Title, content, r.URL))
+	}
+	return strings.TrimSpace(sb.String()), nil
+}
+
+var searchCueRE = regexp.MustCompile(`(?i)\b(o que|quem|como|quando|onde|por que|porque|qual|quais|not[ií]cia|noticias|pre[cç]o|valor|cota[cç][aã]o|resultado|hoje|agora|atual|recente|202[0-9]|busca|pesquisa|google|internet|site)\b`)
+
+// needsWebSearch reports whether a message asks for current/factual info.
+func needsWebSearch(body string) bool {
+	trimmed := strings.TrimSpace(body)
+	return trimmed != "" && searchCueRE.MatchString(trimmed)
 }
 
 func lunarFallbackReply(senderName, body string, isDono bool, ownerName string) string {

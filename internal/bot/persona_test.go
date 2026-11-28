@@ -208,6 +208,25 @@ func TestMemoryTagExtraction(t *testing.T) {
 	}
 }
 
+func TestNeedsWebSearch(t *testing.T) {
+	for _, s := range []string{
+		"quem é o presidente do brasil",
+		"como faço para abrir uma empresa hoje?",
+		"qual o preço da gasolina agora",
+		"notícia sobre o jogo de ontem",
+		"pesquisa sobre inteligência artificial 2026",
+	} {
+		if !needsWebSearch(s) {
+			t.Errorf("expected web search for %q", s)
+		}
+	}
+	for _, s := range []string{"oi", "boa noite", "kkkk", "vazaabetes", ""} {
+		if needsWebSearch(s) {
+			t.Errorf("did not expect web search for %q", s)
+		}
+	}
+}
+
 func TestLunarMentionRegex(t *testing.T) {
 	shouldMatch := []string{
 		"oi lunar",
