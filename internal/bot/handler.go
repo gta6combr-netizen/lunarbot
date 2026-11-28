@@ -389,16 +389,6 @@ func (c *Client) handleMessage(evt *events.Message) {
 		}
 	}
 
-	// @todos / @all trigger in groups (admins & owner)
-	if isGroup && (isAdmin || isDono) && groupInfo != nil && atAllRE.MatchString(body) && !strings.HasPrefix(body, prefix) {
-		mentions := make([]string, 0, len(groupInfo.Participants))
-		for _, p := range groupInfo.Participants {
-			mentions = append(mentions, p.JID.String())
-		}
-		_ = c.SendText(chat, body, mentions...)
-		return
-	}
-
 	// Non-command XP & Lunar natural-language commands / human-like persona reply
 	if !strings.HasPrefix(body, prefix) {
 		if len(body) == 1 && body >= "1" && body <= "9" && commands.HasVelhaTurn(chat.String(), permSender.String()) {
