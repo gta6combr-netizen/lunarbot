@@ -881,9 +881,14 @@ func (c *Client) askLunarGemini(chatID, senderJID, senderName, body string, isDo
 			}
 		}
 		if len(searchBlocks) > 0 {
-			systemPrompt += "\n\nVOCÊ ACABOU DE FAZER UMA BUSCA NA INTERNET EM TEMPO REAL — você TEM acesso à internet agora. Nunca diga que não tem acesso à internet, que não consegue buscar ou que é só uma IA. " +
+			systemPrompt += "\n\n===== REGRABUSCA (prioridade máxima) =====\n" +
+				"VOCÊ ACABOU DE FAZER UMA BUSCA NA INTERNET EM TEMPO REAL — você TEM acesso à internet agora. " +
+				"Nunca diga que não tem acesso à internet, que não consegue buscar ou que é só uma IA. " +
+				"Use SOMENTE os dados abaixo para responder o que foi perguntado. " +
+				"Nunca invente data, hora, placar, resultado ou qualquer fato que não esteja escrito nesses dados. " +
+				"Se os dados não trouxerem a informação pedida (por exemplo um placar ao vivo), diga de boa que não consegui pegar o dado agora — mas NUNCA invente um jogo futuro, data ou resultado. " +
 				strings.Join(searchBlocks, "\n\n") +
-				"\nResponda usando esse contexto com informação atual e natural, como uma pessoa que acabou de pesquisar no celular. Se o contexto não contiver a resposta, diga de boa que não achou o dado agora e não invente."
+				"\n========================================\n"
 		}
 	}
 

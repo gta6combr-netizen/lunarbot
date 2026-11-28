@@ -102,6 +102,8 @@ func NewClient(cfg *config.Config, database *db.DB, reg *commands.Registry, useC
 		repeat:     make(map[string]repeatTrack),
 		restartFn:  restartFn,
 	}
+	logger.Green("[Lunar Search] keys: gemini=%t tavily=%t serper=%t",
+		cfg.GeminiAPIKey != "", cfg.TavilyAPIKey != "", cfg.SerperAPIKey != "")
 	c.initQueue()
 
 	waClient.AddEventHandler(c.handleEvent)
