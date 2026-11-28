@@ -284,9 +284,9 @@ func (c *Client) handleMessage(evt *events.Message) {
 		_ = c.ReplyText(evt, fmt.Sprintf("👋 Bem-vindo(a) de volta! Você estava AFK desde %s.", time.UnixMilli(afk.SinceTS).Format("15:04")))
 	}
 
-	// Mute and antiflood apply to every member except the bot owner. Group
-	// admins are not immune; otherwise a flooding admin bypasses control.
-	if isGroup && !isDono {
+	// Mute and antiflood apply to regular members; admins and the owner may
+	// post freely.
+	if isGroup && !isAdmin {
 		gid := chat.String()
 
 		// Mute check
