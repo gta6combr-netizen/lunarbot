@@ -66,6 +66,8 @@ func TestNaturalCommands(t *testing.T) {
 		{"dono", "", false},
 		// "Faz o L" is a slogan, not a sticker request, even though it contains "faz".
 		{"Faz o l", "", false},
+		// Custom call-out text must be preserved, not replaced by the generic header.
+		{"lunar marca todos é dar boa noite", "marcar", true},
 	}
 
 	for _, tc := range cases {
@@ -73,6 +75,20 @@ func TestNaturalCommands(t *testing.T) {
 		if ok != tc.ok || cmd != tc.want {
 			t.Errorf("parseNaturalCommand(%q) = (%q, %v), want (%q, %v)", tc.input, cmd, ok, tc.want, tc.ok)
 		}
+	}
+}
+
+func TestMarcarKeepsCustomText(t *testing.T) {
+	reg := commands.NewRegistry()
+	commands.RegisterAll(reg)
+	c := &Client{registry: reg}
+
+	cmd, _, q, ok := c.parseNaturalCommand("lunar marca todos é dar boa noite")
+	if !ok || cmd != "marcar" {
+		t.Fatalf("expected marcar command, got (%q, %v)", cmd, ok)
+	}
+	if q != "é dar boa noite" {
+		t.Fatalf("custom call-out text = %q, want %q", q, "é dar boa noite")
 	}
 }
 

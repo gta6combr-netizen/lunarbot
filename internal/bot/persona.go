@@ -42,6 +42,37 @@ var (
 	lunarMemoryLimit  = 2000    // fatos retidos por usuário/grupo
 )
 
+// containsAny reports whether s contains any of the given substrings.
+func containsAny(s string, parts ...string) bool {
+	for _, p := range parts {
+		if strings.Contains(s, p) {
+			return true
+		}
+	}
+	return false
+}
+
+// markerRemainder returns the text after the first matching marker. It works
+// on the original-case body using positions found in a lowered copy.
+func markerRemainder(lower, body string, markers ...string) string {
+	best := -1
+	for _, m := range markers {
+		if i := strings.Index(lower, m); i >= 0 && (best < 0 || i < best) {
+			best = i
+		}
+	}
+	if best < 0 {
+		return ""
+	}
+	rest := body[best:]
+	for _, m := range markers {
+		if strings.HasPrefix(strings.ToLower(rest), m) {
+			return strings.TrimSpace(strings.TrimPrefix(rest, m))
+		}
+	}
+	return ""
+}
+
 func getMsgContextInfo(m *waE2E.Message) *waE2E.ContextInfo {
 	u := unwrapMsg(m)
 	if u == nil {
@@ -239,8 +270,13 @@ func (c *Client) parseNaturalCommand(body string) (cmdName string, args []string
 		return "promover", rawFields[1:], strings.Join(rawFields[1:], " "), true
 	case strings.HasPrefix(lower, "rebaixa "):
 		return "rebaixar", rawFields[1:], strings.Join(rawFields[1:], " "), true
-	case strings.Contains(lower, "marca todo") || strings.Contains(lower, "marcar todo") || strings.Contains(lower, "marca todos") || strings.Contains(lower, "marcar todos") || strings.Contains(lower, "marca geral") || strings.Contains(lower, "marca a galera") || strings.Contains(lower, "chama todo") || strings.Contains(lower, "menciona todo") || strings.Contains(lower, "marca o grupo"):
-		return "marcar", nil, "", true
+	case containsAny(lower, "marca todo", "marcar todo", "marca todos", "marcar todos", "marca geral", "marca a galera", "chama todo", "menciona todo", "marca o grupo"):
+		// Keep whatever follows the trigger ("marca todos é dar boa noite" ->
+		// "é dar boa noite") so the call-out uses the sender's own text.
+		q := markerRemainder(lower, cleanedNoAt,
+			"marca todos", "marcar todos", "marca todo", "marcar todo", "marca geral",
+			"marca a galera", "chama todo", "menciona todo", "marca o grupo")
+		return "marcar", strings.Fields(q), q, true
 	case strings.HasPrefix(lower, "toca ") || strings.HasPrefix(lower, "baixa a musica ") || strings.HasPrefix(lower, "baixa a música ") || strings.HasPrefix(lower, "bota pra tocar "):
 		query := cleanedNoAt
 		for _, pfx := range []string{"toca ", "baixa a musica ", "baixa a música ", "bota pra tocar "} {
