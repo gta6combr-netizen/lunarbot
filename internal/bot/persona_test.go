@@ -28,6 +28,8 @@ func TestNaturalCommands(t *testing.T) {
 		// Plain reply to Lunar must stay conversation, not fire a command.
 		{"Dono kkkk legal eu tou nem ai pra vc e pra seu dono e melhor vc ficar quietinha so sabe arrumar confusao", "", false},
 		{"dono", "", false},
+		// "Faz o L" is a slogan, not a sticker request, even though it contains "faz".
+		{"Faz o l", "", false},
 	}
 
 	for _, tc := range cases {
