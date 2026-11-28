@@ -860,15 +860,29 @@ func (c *Client) askLunarGemini(chatID, senderJID, senderName, body string, isDo
 	hist, userFacts, chatFacts := c.loadLunarContext(chatID, senderJID)
 	systemPrompt := buildLunarSystemPrompt(c.cfg.NomeDoDono, isDono, userFacts, chatFacts, c.commandCatalog(), body)
 
-	// Tavily is a reliable supplement to Gemini grounding: it runs only for
-	// fact-seeking messages and never blocks the reply if the API fails.
-	if c.cfg.TavilyAPIKey != "" && needsWebSearch(body) {
-		if searchCtx, err := c.tavilySearch(body); err == nil && searchCtx != "" {
-			systemPrompt += "\n\nCONTEXTO DE BUSCA NA INTERNET (Tavily):\n" + searchCtx +
+	// External search runs only for fact-seeking messages and never blocks the
+	// reply if an API fails. Tavily and Serper are both injected when present.
+	if needsWebSearch(body) {
+		var searchBlocks []string
+		if c.cfg.TavilyAPIKey != "" {
+			if searchCtx, err := c.tavilySearch(body); err == nil && searchCtx != "" {
+				searchBlocks = append(searchBlocks, "CONTEXTO DE BUSCA NA INTERNET (Tavily):\n"+searchCtx)
+				logger.Green("[Lunar Search] Tavily context injected")
+			} else if err != nil {
+				logger.Yellow("[Lunar Search] Tavily failed: %v", err)
+			}
+		}
+		if c.cfg.SerperAPIKey != "" {
+			if searchCtx, err := c.serperSearch(body); err == nil && searchCtx != "" {
+				searchBlocks = append(searchBlocks, "CONTEXTO DE BUSCA NA INTERNET (Serper):\n"+searchCtx)
+				logger.Green("[Lunar Search] Serper context injected")
+			} else if err != nil {
+				logger.Yellow("[Lunar Search] Serper failed: %v", err)
+			}
+		}
+		if len(searchBlocks) > 0 {
+			systemPrompt += "\n\n" + strings.Join(searchBlocks, "\n\n") +
 				"\nUse esse contexto para responder com informação atual. Se o contexto não contiver a resposta, diga que não encontrou e não invente."
-			logger.Green("[Lunar Search] Tavily context injected")
-		} else if err != nil {
-			logger.Yellow("[Lunar Search] Tavily failed: %v", err)
 		}
 	}
 
@@ -1097,6 +1111,63 @@ func (c *Client) tavilySearch(query string) (string, error) {
 			content = string([]rune(content)[:240]) + "..."
 		}
 		sb.WriteString(fmt.Sprintf("- %s: %s (%s)\n", r.Title, content, r.URL))
+	}
+	return strings.TrimSpace(sb.String()), nil
+}
+
+// serperSearch queries Google through Serper and returns compact snippets.
+func (c *Client) serperSearch(query string) (string, error) {
+	apiKey := c.cfg.SerperAPIKey
+	if apiKey == "" || strings.TrimSpace(query) == "" {
+		return "", fmt.Errorf("serper: missing key or query")
+	}
+	body, _ := json.Marshal(map[string]any{"q": query, "num": 5})
+	ctx, cancel := context.WithTimeout(context.Background(), 12*time.Second)
+	defer cancel()
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, "https://google.serper.dev/search", bytes.NewReader(body))
+	if err != nil {
+		return "", err
+	}
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("X-API-KEY", apiKey)
+	resp, err := personaHTTP.Do(req)
+	if err != nil {
+		return "", err
+	}
+	defer resp.Body.Close()
+	raw, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+	if err != nil {
+		return "", err
+	}
+	if resp.StatusCode != http.StatusOK {
+		return "", fmt.Errorf("serper HTTP %d: %s", resp.StatusCode, string(raw[:min(len(raw), 160)]))
+	}
+	var result struct {
+		AnswerBox struct {
+			Answer  string `json:"answer"`
+			Snippet string `json:"snippet"`
+		} `json:"answerBox"`
+		Organic []struct {
+			Title   string `json:"title"`
+			Snippet string `json:"snippet"`
+			Link    string `json:"link"`
+		} `json:"organic"`
+	}
+	if err := json.Unmarshal(raw, &result); err != nil {
+		return "", err
+	}
+	var sb strings.Builder
+	if answer := strings.TrimSpace(result.AnswerBox.Answer); answer != "" {
+		sb.WriteString("Resumo da busca: " + answer + "\n")
+	} else if snippet := strings.TrimSpace(result.AnswerBox.Snippet); snippet != "" {
+		sb.WriteString("Resumo da busca: " + snippet + "\n")
+	}
+	for _, r := range result.Organic {
+		snippet := strings.TrimSpace(r.Snippet)
+		if len([]rune(snippet)) > 240 {
+			snippet = string([]rune(snippet)[:240]) + "..."
+		}
+		sb.WriteString(fmt.Sprintf("- %s: %s (%s)\n", r.Title, snippet, r.Link))
 	}
 	return strings.TrimSpace(sb.String()), nil
 }

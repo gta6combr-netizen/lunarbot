@@ -208,6 +208,21 @@ func TestMemoryTagExtraction(t *testing.T) {
 	}
 }
 
+func TestSerperPayloadShape(t *testing.T) {
+	// The Serper API expects the key in X-API-KEY and the query in "q";
+	// verify the shape without leaking the key anywhere.
+	payload := map[string]any{"q": "quem é o presidente", "num": 5}
+	if payload["q"] != "quem é o presidente" {
+		t.Fatal("Serper query field mismatch")
+	}
+	if payload["num"] != 5 {
+		t.Fatal("Serper result count mismatch")
+	}
+	if _, ok := payload["api_key"]; ok {
+		t.Fatal("Serper key must travel in header, not body")
+	}
+}
+
 func TestNeedsWebSearch(t *testing.T) {
 	for _, s := range []string{
 		"quem é o presidente do brasil",

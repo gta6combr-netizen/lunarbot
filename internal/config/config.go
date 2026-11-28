@@ -32,6 +32,7 @@ type Config struct {
 	TempCleanupMinutes int          `json:"tempCleanupMinutes"`
 	GeminiAPIKey       string       `json:"geminiApiKey"`
 	TavilyAPIKey       string       `json:"tavilyApiKey"`
+	SerperAPIKey       string       `json:"serperApiKey"`
 	RapidAPIKey        string       `json:"rapidApiKey"`
 	ElevenLabsAPIKey   string       `json:"elevenLabsApiKey"`
 	ElevenLabsVoiceID  string       `json:"elevenLabsVoiceId"`
@@ -89,6 +90,9 @@ func Load(rootDir string) (*Config, error) {
 	}
 	if v := os.Getenv("TAVILY_API_KEY"); v != "" {
 		cfg.TavilyAPIKey = v
+	}
+	if v := os.Getenv("SERPER_API_KEY"); v != "" {
+		cfg.SerperAPIKey = v
 	}
 	if v := os.Getenv("RAPIDAPI_KEY"); v != "" {
 		cfg.RapidAPIKey = v
