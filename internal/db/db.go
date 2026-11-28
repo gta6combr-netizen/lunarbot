@@ -54,9 +54,10 @@ type LunarMessage struct {
 }
 
 type DB struct {
-	sql        *sql.DB
-	mu         sync.RWMutex
-	isPostgres bool
+	sql              *sql.DB
+	mu               sync.RWMutex
+	isPostgres       bool
+	historyTrimCount int // trim the oversized history table only every N inserts
 }
 
 func Open(dbDir string) (*DB, error) {
@@ -928,12 +929,20 @@ func (d *DB) AppendLunarHistory(chatID, role, content string, keepMax int) {
 		return
 	}
 	if keepMax <= 0 {
-		keepMax = 160
+		keepMax = 1000000
 	}
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	_, _ = d.exec(`INSERT INTO lunar_history (chat_id, role, content, created_at) VALUES (?, ?, ?, ?)`,
 		chatID, role, content, time.Now().UnixMilli())
+	// With a huge cap (1M), trim only occasionally: a DELETE on every message
+	// costs far more than the extra rows. Small caps stay exact for tests.
+	if keepMax >= 100000 {
+		d.historyTrimCount++
+		if d.historyTrimCount%500 != 0 {
+			return
+		}
+	}
 	_, _ = d.exec(`DELETE FROM lunar_history WHERE chat_id = ? AND id NOT IN (SELECT id FROM lunar_history WHERE chat_id = ? ORDER BY id DESC LIMIT ?)`,
 		chatID, chatID, keepMax)
 }
@@ -955,7 +964,7 @@ func (d *DB) AddLunarMemory(scopeID, fact string) error {
 	_, err := d.exec(`INSERT INTO lunar_memories (scope_id, fact, created_at) VALUES (?, ?, ?) ON CONFLICT(scope_id, fact) DO NOTHING`,
 		scopeID, fact, time.Now().UnixMilli())
 	if err == nil {
-		_, _ = d.exec(`DELETE FROM lunar_memories WHERE scope_id = ? AND id NOT IN (SELECT id FROM lunar_memories WHERE scope_id = ? ORDER BY id DESC LIMIT 200)`,
+		_, _ = d.exec(`DELETE FROM lunar_memories WHERE scope_id = ? AND id NOT IN (SELECT id FROM lunar_memories WHERE scope_id = ? ORDER BY id DESC LIMIT 2000)`,
 			scopeID, scopeID)
 	}
 	return err
@@ -966,7 +975,7 @@ func (d *DB) GetLunarMemories(scopeID string, limit int) []string {
 		return nil
 	}
 	if limit <= 0 {
-		limit = 200
+		limit = 2000
 	}
 	d.mu.RLock()
 	defer d.mu.RUnlock()

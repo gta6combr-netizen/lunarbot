@@ -37,9 +37,9 @@ var (
 		"gemini-3.5-flash-lite",
 		"gemini-3-flash-preview",
 	}
-	lunarContextTurns = 80  // mensagens de histórico carregadas por conversa
-	lunarHistoryKeep  = 160 // mensagens retidas no banco por conversa
-	lunarMemoryLimit  = 200 // fatos retidos por usuário/grupo
+	lunarContextTurns = 150     // mensagens de histórico carregadas no prompt (limitado pelo contexto do modelo)
+	lunarHistoryKeep  = 1000000 // mensagens retidas no banco por conversa (1M)
+	lunarMemoryLimit  = 2000    // fatos retidos por usuário/grupo
 )
 
 func getMsgContextInfo(m *waE2E.Message) *waE2E.ContextInfo {
@@ -649,10 +649,23 @@ func (c *Client) loadLunarContext(chatID, senderJID string) (hist []struct{ Role
 		return nil, nil, nil
 	}
 	for _, m := range c.db.GetLunarHistory(chatID, lunarContextTurns) {
-		hist = append(hist, struct{ Role, Text string }{Role: m.Role, Text: m.Content})
+		text := m.Content
+		if r := []rune(text); len(r) > 300 {
+			text = string(r[:300]) + "..."
+		}
+		hist = append(hist, struct{ Role, Text string }{Role: m.Role, Text: text})
 	}
-	userFacts = c.db.GetLunarMemories("user:"+senderJID, lunarMemoryLimit)
-	chatFacts = c.db.GetLunarMemories("chat:"+chatID, lunarMemoryLimit)
+	allUserFacts := c.db.GetLunarMemories("user:"+senderJID, lunarMemoryLimit)
+	allChatFacts := c.db.GetLunarMemories("chat:"+chatID, lunarMemoryLimit)
+	// Most recent facts first; cap the prompt so the model context never blows up.
+	const promptFactCap = 120
+	if len(allUserFacts) > promptFactCap {
+		allUserFacts = allUserFacts[:promptFactCap]
+	}
+	if len(allChatFacts) > promptFactCap {
+		allChatFacts = allChatFacts[:promptFactCap]
+	}
+	userFacts, chatFacts = allUserFacts, allChatFacts
 	return hist, userFacts, chatFacts
 }
 
