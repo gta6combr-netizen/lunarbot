@@ -87,8 +87,8 @@ func TestMarcarKeepsCustomText(t *testing.T) {
 	if !ok || cmd != "marcar" {
 		t.Fatalf("expected marcar command, got (%q, %v)", cmd, ok)
 	}
-	if q != "é dar boa noite" {
-		t.Fatalf("custom call-out text = %q, want %q", q, "é dar boa noite")
+	if q != "Boa noite" {
+		t.Fatalf("custom call-out text = %q, want %q", q, "Boa noite")
 	}
 }
 

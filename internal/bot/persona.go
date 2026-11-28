@@ -17,6 +17,7 @@ import (
 	"regexp"
 	"strings"
 	"time"
+	"unicode"
 
 	"nyxbot-go/internal/logger"
 
@@ -71,6 +72,24 @@ func markerRemainder(lower, body string, markers ...string) string {
 		}
 	}
 	return ""
+}
+
+// naturalCallout strips command-ish connectives so the call-out reads like
+// normal speech: "é dar boa noite" -> "Boa noite".
+func naturalCallout(s string) string {
+	s = strings.TrimSpace(strings.Trim(s, "!?.,:;-"))
+	for _, pfx := range []string{"é dar ", "e dar ", "pra dar ", "para dar ", "dar "} {
+		if strings.HasPrefix(strings.ToLower(s), pfx) {
+			s = strings.TrimSpace(s[len(pfx):])
+			break
+		}
+	}
+	if s == "" {
+		return ""
+	}
+	r := []rune(s)
+	r[0] = unicode.ToUpper(r[0])
+	return string(r)
 }
 
 func getMsgContextInfo(m *waE2E.Message) *waE2E.ContextInfo {
@@ -276,6 +295,7 @@ func (c *Client) parseNaturalCommand(body string) (cmdName string, args []string
 		q := markerRemainder(lower, cleanedNoAt,
 			"marca todos", "marcar todos", "marca todo", "marcar todo", "marca geral",
 			"marca a galera", "chama todo", "menciona todo", "marca o grupo")
+		q = naturalCallout(q)
 		return "marcar", strings.Fields(q), q, true
 	case strings.HasPrefix(lower, "toca ") || strings.HasPrefix(lower, "baixa a musica ") || strings.HasPrefix(lower, "baixa a música ") || strings.HasPrefix(lower, "bota pra tocar "):
 		query := cleanedNoAt
