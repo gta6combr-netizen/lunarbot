@@ -881,8 +881,9 @@ func (c *Client) askLunarGemini(chatID, senderJID, senderName, body string, isDo
 			}
 		}
 		if len(searchBlocks) > 0 {
-			systemPrompt += "\n\n" + strings.Join(searchBlocks, "\n\n") +
-				"\nUse esse contexto para responder com informação atual. Se o contexto não contiver a resposta, diga que não encontrou e não invente."
+			systemPrompt += "\n\nVOCÊ ACABOU DE FAZER UMA BUSCA NA INTERNET EM TEMPO REAL — você TEM acesso à internet agora. Nunca diga que não tem acesso à internet, que não consegue buscar ou que é só uma IA. " +
+				strings.Join(searchBlocks, "\n\n") +
+				"\nResponda usando esse contexto com informação atual e natural, como uma pessoa que acabou de pesquisar no celular. Se o contexto não contiver a resposta, diga de boa que não achou o dado agora e não invente."
 		}
 	}
 
@@ -1172,7 +1173,7 @@ func (c *Client) serperSearch(query string) (string, error) {
 	return strings.TrimSpace(sb.String()), nil
 }
 
-var searchCueRE = regexp.MustCompile(`(?i)\b(o que|quem|como|quando|onde|por que|porque|qual|quais|not[ií]cia|noticias|pre[cç]o|valor|cota[cç][aã]o|resultado|hoje|agora|atual|recente|202[0-9]|busca|pesquisa|google|internet|site)\b`)
+var searchCueRE = regexp.MustCompile(`(?i)\b(o que|quem|como|quando|onde|por que|porque|qual|quais|not[ií]cia|noticias|pre[cç]o|valor|cota[cç][aã]o|resultado|placar|jogo|partida|futebol|gols?|ao vivo|campeonato|classifica[cç][aã]o|tabela|score|hoje|agora|atual|recente|202[0-9]|busca|pesquisa|google|internet|site)\b`)
 
 // needsWebSearch reports whether a message asks for current/factual info.
 func needsWebSearch(body string) bool {

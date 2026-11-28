@@ -230,6 +230,9 @@ func TestNeedsWebSearch(t *testing.T) {
 		"qual o preço da gasolina agora",
 		"notícia sobre o jogo de ontem",
 		"pesquisa sobre inteligência artificial 2026",
+		"placar do jogo do Palmeiras",
+		"@Lunar placar do jogo do Palmeiras",
+		"score ao vivo do meu time",
 	} {
 		if !needsWebSearch(s) {
 			t.Errorf("expected web search for %q", s)
