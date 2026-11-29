@@ -395,7 +395,7 @@ func TestFallbackNeverAttacksFriendlyMessages(t *testing.T) {
 	insults := []string{"fuder", "cala a boca", "caralho", "otário querendo", "porra"}
 	for _, msg := range []string{"oi lunar", "Oi tudo bem?", "kkkk", "bom dia", "eai", "como vai?", "lunar oi", "obrigado", "vazaabetes"} {
 		for i := 0; i < 20; i++ {
-			got := lunarFallbackReply("Vitor", msg, false, "LCSX")
+			got := lunarFallbackReply("Vitor", msg, false, "LCSX", false)
 			for _, bad := range insults {
 				if strings.Contains(strings.ToLower(got), bad) {
 					t.Fatalf("fallback for %q attacked friendly input: %q", msg, got)
@@ -404,9 +404,26 @@ func TestFallbackNeverAttacksFriendlyMessages(t *testing.T) {
 		}
 	}
 	// Real aggression may still get a firm reply.
-	got := lunarFallbackReply("Vitor", "vai se fuder seu otário", false, "LCSX")
+	got := lunarFallbackReply("Vitor", "vai se fuder seu otário", false, "LCSX", false)
 	if !strings.Contains(got, "baixa a bola") && !strings.Contains(got, "de boa") && !strings.Contains(got, "briga") {
 		t.Fatalf("aggressive input should get a firm reply, got %q", got)
+	}
+}
+
+func TestFallbackAcknowledgesMediaWithoutInventing(t *testing.T) {
+	// When providers are down the static pool cannot see the image. It must
+	// admit the media exists instead of answering as if nothing was sent, and
+	// it must not describe content it never saw.
+	for i := 0; i < 30; i++ {
+		got := strings.ToLower(lunarFallbackReply("Vitor", "", false, "LCSX", true))
+		if !strings.Contains(got, "mídia") && !strings.Contains(got, "recebi") && !strings.Contains(got, "chegou") {
+			t.Fatalf("media fallback did not acknowledge the media: %q", got)
+		}
+		for _, invented := range []string{"figurinha", "meme", "foto de", "verde", "letra"} {
+			if strings.Contains(got, invented) {
+				t.Fatalf("media fallback invented image content %q: %q", invented, got)
+			}
+		}
 	}
 }
 

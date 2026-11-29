@@ -34,10 +34,14 @@ var lunarMentionRE = regexp.MustCompile(`(?i)\b(l[uv]n?[a40@*]r(\s*bot)?|lu[0o@]
 
 var (
 	personaHTTP = &http.Client{Timeout: 20 * time.Second}
+	// Ordered by availability measured against the live API: the first two
+	// answer consistently, Gemma 4 is next, and the 3.8/latest aliases sit last
+	// because they frequently return 503 under load.
 	lunarModels = []string{
 		"gemini-3-flash-preview",
-		"gemini-3.8-flash",
 		"gemini-3.1-flash-lite-preview",
+		"gemma-4-31b-it",
+		"gemini-3.8-flash",
 		"gemini-flash-latest",
 	}
 	lunarContextTurns = 24   // janela curta no prompt: 150 turnos fazia Lunar imitar piadas velhas e repetir frases antigas. O banco segue guardando até lunarHistoryKeep.
@@ -495,7 +499,7 @@ func (c *Client) replyAsLunar(evt *events.Message, senderName, body string, isDo
 	}
 
 	if reply == "" {
-		reply = lunarFallbackReply(senderName, rawBody, isDono, c.cfg.NomeDoDono)
+		reply = lunarFallbackReply(senderName, rawBody, isDono, c.cfg.NomeDoDono, len(imgData) > 0 || len(audioData) > 0)
 	}
 
 	// Save any [MEM:fact] / [MEMCHAT:fact] emitted by AI to persistent memory.
@@ -1389,7 +1393,8 @@ func (c *Client) callGeminiModels(payload map[string]any) (string, error) {
 			Candidates []struct {
 				Content struct {
 					Parts []struct {
-						Text string `json:"text"`
+						Text    string `json:"text"`
+						Thought bool   `json:"thought"`
 					} `json:"parts"`
 				} `json:"content"`
 			} `json:"candidates"`
@@ -1405,6 +1410,12 @@ func (c *Client) callGeminiModels(payload map[string]any) (string, error) {
 
 		var textParts []string
 		for _, p := range parsed.Candidates[0].Content.Parts {
+			// Thinking models (Gemini 3.x, Gemma 4) emit the reasoning as a
+			// separate part flagged thought=true. Joining it would leak the
+			// model's internal monologue into the chat.
+			if p.Thought {
+				continue
+			}
 			if t := strings.TrimSpace(p.Text); t != "" {
 				textParts = append(textParts, t)
 			}
@@ -1582,10 +1593,22 @@ func needsWebSearch(body string) bool {
 	return hasQuestion || searchCueRE.MatchString(lower)
 }
 
-func lunarFallbackReply(senderName, body string, isDono bool, ownerName string) string {
+func lunarFallbackReply(senderName, body string, isDono bool, ownerName string, hasMedia bool) string {
 	lower := strings.ToLower(strings.TrimSpace(body))
 	if ownerName == "" {
 		ownerName = "meu dono"
+	}
+	// With every provider down the static pool cannot see the image/audio, so
+	// it must not pretend the message was plain text. Acknowledge the media and
+	// ask for a retry instead of inventing a reaction to something unseen.
+	if hasMedia {
+		pool := []string{
+			"vi que você mandou mídia, mas tô sem conexão com o cérebro agora — me manda de novo em uns minutinhos?",
+			"recebi aqui, só não tô conseguindo enxergar direito agora. tenta de novo daqui a pouco?",
+			"chegou sim, mas meu servidor tá de birra. repete em uns minutos que eu comento",
+		}
+		n, _ := rand.Int(rand.Reader, big.NewInt(int64(len(pool))))
+		return pool[int(n.Int64())]
 	}
 	neutral := classifyTone(body)
 	var pool []string
