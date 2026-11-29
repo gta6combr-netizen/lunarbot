@@ -1026,13 +1026,23 @@ func (c *Client) askLunarGemini(chatID, senderJID, senderName, body string, isDo
 	// retry with a hard anti-echo instruction instead of posting the repeat.
 	if err == nil && reply != "" && replyEchoesHistory(reply, hist) {
 		logger.Yellow("[Lunar Persona] echo detected, regenerating reply")
-		systemPrompt += "\n\nANTIECHO (prioridade máxima): a resposta que você ia dar repete uma frase antiga sua do histórico. PROIBIDO repetir frases antigas. Ignore essas frases, pense na mensagem atual e escreva uma resposta NOVA, curta e natural, sobre o que foi dito agora. Nunca use 'patroa', 'atração principal', 'espetáculo', 'sempre arrasa' ou qualquer autopromoção."
+		antiEchoPrompt := systemPrompt + "\n\nANTIECHO (prioridade máxima): a resposta que você ia dar repete uma frase antiga sua do histórico. PROIBIDO repetir frases antigas. Ignore essas frases, pense na mensagem atual e escreva uma resposta NOVA, curta e natural, sobre o que foi dito agora. Nunca use 'patroa', 'atração principal', 'espetáculo', 'sempre arrasa' ou qualquer autopromoção."
 		payload["systemInstruction"] = map[string]any{
-			"parts": []map[string]string{{"text": systemPrompt}},
+			"parts": []map[string]string{{"text": antiEchoPrompt}},
 		}
 		if retry, rerr := c.callGeminiREST(payload); rerr == nil && retry != "" && !replyEchoesHistory(retry, hist) {
 			return retry, nil
 		}
+		// Retry still echoed or failed: use the same anti-echo instruction on
+		// the fallback provider instead of posting the stale line.
+		if c.cfg.HMSAPIKey != "" {
+			if hmsReply, hmsErr := c.callHMSChat(antiEchoPrompt, hist, userMsg); hmsErr == nil && hmsReply != "" && !replyEchoesHistory(hmsReply, hist) {
+				return hmsReply, nil
+			} else if hmsErr != nil {
+				logger.Yellow("[Lunar Persona] HMS anti-echo fallback failed: %v", hmsErr)
+			}
+		}
+		reply, err = "", fmt.Errorf("gemini reply echoed history")
 	}
 	if err == nil && reply != "" {
 		return reply, nil
@@ -1211,6 +1221,12 @@ func (c *Client) callGeminiREST(payload map[string]any) (string, error) {
 	}
 	// Google Search grounding is model-dependent. If every model rejected the
 	// tools field, retry without it so the bot still answers from knowledge.
+	// When an OpenAI-compatible fallback is configured, a quota error must not be
+	// masked by a knowledge-only retry: let the caller switch providers so real
+	// time search context still reaches the model.
+	if c.cfg != nil && c.cfg.HMSAPIKey != "" && err != nil && strings.Contains(err.Error(), "429") {
+		return "", err
+	}
 	if _, hasTools := payload["tools"]; hasTools {
 		plain := make(map[string]any, len(payload))
 		for k, v := range payload {
