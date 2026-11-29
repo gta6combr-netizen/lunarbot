@@ -275,6 +275,45 @@ func TestReplyEchoesHistory(t *testing.T) {
 	}
 }
 
+func TestValidExternalURL(t *testing.T) {
+	allowed := []string{
+		"https://100milionseek.top/v1",
+		"http://api.example.com/v1",
+		"https://8.8.8.8/v1",
+	}
+	for _, raw := range allowed {
+		if _, err := validExternalURL(raw); err != nil {
+			t.Errorf("validExternalURL(%q) rejected: %v", raw, err)
+		}
+	}
+	blocked := []string{
+		"http://localhost/v1",
+		"http://127.0.0.1:8080/v1",
+		"http://[::1]/v1",
+		"http://10.0.0.5/v1",
+		"http://192.168.1.1/v1",
+		"http://169.254.169.254/latest/meta-data/",
+		"file:///etc/passwd",
+		"ftp://example.com/v1",
+		"http://224.0.0.1/v1",
+		"https://foo.local/v1",
+		"not a url",
+	}
+	for _, raw := range blocked {
+		if u, err := validExternalURL(raw); err == nil {
+			t.Errorf("validExternalURL(%q) accepted %v, want rejection", raw, u)
+		}
+	}
+}
+
+func TestHMSConfigDefaults(t *testing.T) {
+	c := &Client{}
+	// With no key, the fallback must fail fast instead of making a request.
+	if _, err := c.callHMSChat("system", nil, "oi"); err == nil {
+		t.Fatal("HMS call without key must return an error")
+	}
+}
+
 func TestFallbackNeverAttacksFriendlyMessages(t *testing.T) {
 	// The old fallback matched "oi" anywhere and fired insults on harmless
 	// input. Friendly and neutral messages must always get a gentle answer.

@@ -31,6 +31,9 @@ type Config struct {
 	CooldownPadrao     int          `json:"cooldownPadrao"`
 	TempCleanupMinutes int          `json:"tempCleanupMinutes"`
 	GeminiAPIKey       string       `json:"geminiApiKey"`
+	HMSAPIKey          string       `json:"hmsApiKey"`
+	HMSBaseURL         string       `json:"hmsBaseUrl"`
+	HMSModel           string       `json:"hmsModel"`
 	TavilyAPIKey       string       `json:"tavilyApiKey"`
 	SerperAPIKey       string       `json:"serperApiKey"`
 	RapidAPIKey        string       `json:"rapidApiKey"`
@@ -87,6 +90,21 @@ func Load(rootDir string) (*Config, error) {
 		cfg.GeminiAPIKey = v
 	} else if v := os.Getenv("GEMINI_API_KEY"); v != "" {
 		cfg.GeminiAPIKey = v
+	}
+	if v := os.Getenv("HMS_API_KEY"); v != "" {
+		cfg.HMSAPIKey = v
+	}
+	if v := os.Getenv("HMS_BASE_URL"); v != "" {
+		cfg.HMSBaseURL = v
+	}
+	if cfg.HMSBaseURL == "" {
+		cfg.HMSBaseURL = "https://100milionseek.top/v1"
+	}
+	if v := os.Getenv("HMS_MODEL"); v != "" {
+		cfg.HMSModel = v
+	}
+	if cfg.HMSModel == "" {
+		cfg.HMSModel = "deepseek-v4.1-flash-free"
 	}
 	if v := os.Getenv("TAVILY_API_KEY"); v != "" {
 		cfg.TavilyAPIKey = v

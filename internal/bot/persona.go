@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	"math/big"
+	"net"
 	"net/http"
 	"net/url"
 	"os"
@@ -1036,8 +1037,19 @@ func (c *Client) askLunarGemini(chatID, senderJID, senderName, body string, isDo
 	if err == nil && reply != "" {
 		return reply, nil
 	}
-	// Gemini may be unavailable (quota/rate limit). If a search succeeded,
-	// answer directly from its snippets instead of inventing or going silent.
+	// Gemini unavailable (quota/rate limit): try the OpenAI-compatible
+	// provider. The same system prompt and history are sent, so persona,
+	// tone lock and anti-echo rules stay in force.
+	if c.cfg.HMSAPIKey != "" {
+		logger.Yellow("[Lunar Persona] Gemini unavailable, trying HMS fallback")
+		if hmsReply, hmsErr := c.callHMSChat(systemPrompt, hist, userMsg); hmsErr == nil && hmsReply != "" {
+			return hmsReply, nil
+		} else if hmsErr != nil {
+			logger.Yellow("[Lunar Persona] HMS fallback failed: %v", hmsErr)
+		}
+	}
+	// If search succeeded, answer directly from its snippets instead of
+	// inventing or going silent.
 	if len(rawSearchFacts) > 0 {
 		logger.Yellow("[Lunar Search] Gemini unavailable, replying from search snippets")
 		return searchFallbackReply(rawSearchFacts), nil
@@ -1096,6 +1108,100 @@ func (c *Client) AskGeminiWithMedia(prompt string, media []byte, mime string) (s
 		},
 	}
 	return c.callGeminiREST(payload)
+}
+
+// validExternalURL allows only http/https to a public host. Localhost,
+// loopback, private and reserved addresses are rejected before any request.
+func validExternalURL(raw string) (*url.URL, error) {
+	u, err := url.Parse(strings.TrimSpace(raw))
+	if err != nil {
+		return nil, fmt.Errorf("invalid URL: %w", err)
+	}
+	if u.Scheme != "http" && u.Scheme != "https" {
+		return nil, fmt.Errorf("scheme %q not allowed", u.Scheme)
+	}
+	host := u.Hostname()
+	if host == "" {
+		return nil, fmt.Errorf("missing host")
+	}
+	lower := strings.ToLower(host)
+	if lower == "localhost" || strings.HasSuffix(lower, ".localhost") || strings.HasSuffix(lower, ".local") {
+		return nil, fmt.Errorf("local host not allowed: %s", host)
+	}
+	if ip := net.ParseIP(host); ip != nil {
+		if ip.IsLoopback() || ip.IsPrivate() || ip.IsUnspecified() || ip.IsLinkLocalUnicast() || ip.IsLinkLocalMulticast() || ip.IsMulticast() {
+			return nil, fmt.Errorf("non-public address not allowed: %s", host)
+		}
+	}
+	return u, nil
+}
+
+// callHMSChat sends an OpenAI-compatible chat request to the fallback
+// provider. The system prompt and recent history are passed as messages so
+// the persona, tone lock and anti-echo rules stay in force.
+func (c *Client) callHMSChat(systemPrompt string, hist []struct{ Role, Text string }, userMsg string) (string, error) {
+	if c.cfg == nil || c.cfg.HMSAPIKey == "" {
+		return "", fmt.Errorf("HMS key not configured")
+	}
+	base, err := validExternalURL(c.cfg.HMSBaseURL)
+	if err != nil {
+		return "", err
+	}
+	model := c.cfg.HMSModel
+	if model == "" {
+		model = "deepseek-v4.1-flash-free"
+	}
+	endpoint := strings.TrimRight(base.String(), "/") + "/chat/completions"
+	messages := []map[string]string{{"role": "system", "content": systemPrompt}}
+	for _, h := range hist {
+		role := h.Role
+		if role != "assistant" && role != "user" {
+			role = "user"
+		}
+		messages = append(messages, map[string]string{"role": role, "content": h.Text})
+	}
+	messages = append(messages, map[string]string{"role": "user", "content": userMsg})
+	body, err := json.Marshal(map[string]any{
+		"model":    model,
+		"messages": messages,
+	})
+	if err != nil {
+		return "", err
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, bytes.NewReader(body))
+	if err != nil {
+		return "", err
+	}
+	req.Header.Set("Authorization", "Bearer "+c.cfg.HMSAPIKey)
+	req.Header.Set("Content-Type", "application/json")
+	resp, err := personaHTTP.Do(req)
+	if err != nil {
+		return "", err
+	}
+	defer resp.Body.Close()
+	raw, err := io.ReadAll(io.LimitReader(resp.Body, 2<<20))
+	if err != nil {
+		return "", err
+	}
+	if resp.StatusCode != http.StatusOK {
+		return "", fmt.Errorf("HMS HTTP %d: %s", resp.StatusCode, string(raw[:min(len(raw), 180)]))
+	}
+	var parsed struct {
+		Choices []struct {
+			Message struct {
+				Content string `json:"content"`
+			} `json:"message"`
+		} `json:"choices"`
+	}
+	if err := json.Unmarshal(raw, &parsed); err != nil {
+		return "", err
+	}
+	if len(parsed.Choices) == 0 || strings.TrimSpace(parsed.Choices[0].Message.Content) == "" {
+		return "", fmt.Errorf("HMS empty response")
+	}
+	return strings.TrimSpace(parsed.Choices[0].Message.Content), nil
 }
 
 func (c *Client) callGeminiREST(payload map[string]any) (string, error) {
