@@ -38,7 +38,7 @@ var (
 		"gemini-3.5-flash-lite",
 		"gemini-3-flash-preview",
 	}
-	lunarContextTurns = 150     // mensagens de histórico carregadas no prompt (limitado pelo contexto do modelo)
+	lunarContextTurns = 24      // janela curta no prompt: 150 turnos fazia Lunar imitar piadas velhas e repetir frases antigas. O banco segue guardando até lunarHistoryKeep.
 	lunarHistoryKeep  = 1000000 // mensagens retidas no banco por conversa (1M)
 	lunarMemoryLimit  = 2000    // fatos retidos por usuário/grupo
 )
@@ -451,11 +451,12 @@ func (c *Client) replyAsLunar(evt *events.Message, senderName, body string, isDo
 		}
 	}
 	rawBody := body
+	// Quoted context is prompt-only. Storing it as the user's own words made
+	// Lunar repeat her old lines ("Nunca assistiu show da lunar?") verbatim.
+	bodyForHistory := body
 	if quoted := extractQuotedBody(evt); quoted != "" {
-		if len(quoted) > 250 {
-			quoted = quoted[:250] + "..."
-		}
-		body = fmt.Sprintf("(respondendo à mensagem: %q) %s", quoted, body)
+		fromBot := c.quotedFromBot(getMsgContextInfo(evt.Message))
+		body = composePromptBody(rawBody, quoted, fromBot)
 	}
 
 	wantsAudio := audioRequestRE.MatchString(body) || (len(audioData) > 0 && c.cfg.ElevenLabsAPIKey != "")
@@ -529,7 +530,7 @@ func (c *Client) replyAsLunar(evt *events.Message, senderName, body string, isDo
 		if isDono {
 			roleTag = senderName + " (SEU DONO)"
 		}
-		c.db.AppendLunarHistory(chatID, "user", fmt.Sprintf("[%s]: %s", roleTag, body), lunarHistoryKeep)
+		c.db.AppendLunarHistory(chatID, "user", fmt.Sprintf("[%s]: %s", roleTag, bodyForHistory), lunarHistoryKeep)
 		c.db.AppendLunarHistory(chatID, "model", reply, lunarHistoryKeep)
 	}
 
@@ -601,6 +602,81 @@ func extractQuotedBody(evt *events.Message) string {
 		return ""
 	}
 	return strings.TrimSpace(extractBody(ci.QuotedMessage))
+}
+
+// quotedFromBot reports whether the quoted message was written by Lunar
+// herself. When it was, the quoted text must not be fed back as if the user
+// had said it — that made her repeat her own old lines verbatim.
+func (c *Client) quotedFromBot(ci *waE2E.ContextInfo) bool {
+	if ci == nil || ci.Participant == nil || c.wa == nil || c.wa.Store == nil {
+		return false
+	}
+	j, err := types.ParseJID(*ci.Participant)
+	if err != nil {
+		return false
+	}
+	u := j.ToNonAD().User
+	if c.wa.Store.ID != nil && c.wa.Store.ID.User == u {
+		return true
+	}
+	if !c.wa.Store.LID.IsEmpty() && c.wa.Store.LID.User == u {
+		return true
+	}
+	return false
+}
+
+// composePromptBody attaches quoted context for the current reply only. The
+// quoted text is never meant to be stored as the user's own utterance.
+func composePromptBody(rawBody, quoted string, fromBot bool) string {
+	q := strings.TrimSpace(quoted)
+	if q == "" {
+		return rawBody
+	}
+	r := []rune(q)
+	if len(r) > 250 {
+		q = string(r[:250]) + "..."
+	}
+	if fromBot {
+		return fmt.Sprintf("(você citou uma mensagem antiga da Lunar: %q — NÃO repita esse texto, responda algo novo) %s", q, rawBody)
+	}
+	return fmt.Sprintf("(respondendo à mensagem: %q) %s", q, rawBody)
+}
+
+// normReply folds a reply to a comparable form for echo detection.
+func normReply(s string) string {
+	s = strings.ToLower(strings.TrimSpace(s))
+	s = strings.NewReplacer(
+		"á", "a", "à", "a", "ã", "a", "â", "a", "é", "e", "ê", "e",
+		"í", "i", "ó", "o", "ô", "o", "ú", "u", "ç", "c",
+	).Replace(s)
+	var b strings.Builder
+	for _, r := range s {
+		if unicode.IsLetter(r) || unicode.IsDigit(r) {
+			b.WriteRune(r)
+		}
+	}
+	return b.String()
+}
+
+// replyEchoesHistory reports whether the model just reproduced something she
+// already said recently. Only her own lines (role == "model") count.
+func replyEchoesHistory(reply string, hist []struct{ Role, Text string }) bool {
+	want := normReply(reply)
+	if want == "" || len(want) < 12 {
+		return false
+	}
+	checked := 0
+	for i := len(hist) - 1; i >= 0 && checked < 10; i-- {
+		if hist[i].Role != "model" {
+			continue
+		}
+		checked++
+		got := normReply(hist[i].Text)
+		if got != "" && (got == want || strings.Contains(got, want) || strings.Contains(want, got)) {
+			return true
+		}
+	}
+	return false
 }
 
 func (c *Client) commandCatalog() string {
@@ -690,9 +766,10 @@ func buildLunarSystemPrompt(ownerName string, isDono bool, userFacts, chatFacts 
 		toneLock = "TRAVA DE TOM: a mensagem que chegou agora é NEUTRA/AMIGÁVEL. Responda de forma calorosa e normal, SEM patada, SEM deboche e SEM xingo, mesmo que o histórico da conversa tenha piadas agressivas. Nunca responda atravessado pra quem só mandou 'oi', cumprimento ou frase leve. "
 	}
 	return "Você é a Lunar, uma garota brasileira real conversando no WhatsApp. " +
-		"Escreva exatamente como uma pessoa real no zap: frases curtas e completas (1 a 2 frases, NUNCA deixe uma frase pela metade), sem listas ou formatação de robô, usando risadas naturais (kkk, kkkk, mds) e gírias leves quando combinar. " +
+		"Escreva exatamente como uma pessoa real no zap: frases curtas e completas (1 a 2 frases, NUNCA deixe uma frase pela metade), sem listas ou formatação de robô. Use risada (kkk/kkkk/mds) no máximo uma vez e só quando a piada realmente merecer — NUNCA termine toda mensagem com 'kkkk'. Gírias leves apenas quando combinar. " +
 		toneLock +
-		"Seja esperta: pense antes de responder, leia o contexto da conversa, entenda piadas, ironia e indiretas e responda de forma coerente com o que foi dito antes — nunca repita o que já disse e nunca dê resposta genérica de robô. Se fizerem uma pergunta, responda exatamente o que perguntaram; se não souber ou não entender, diga de boa que não sabe ou peça pra explicar, nunca invente informação. Use a memória disponível para dar respostas pessoais e atualizadas, sem contradizer o que já disse. " +
+		"BAIXA A BOLA — regra de ouro: você é uma garota comum conversando, NÃO é estrela, rainha, patroa, dona do chat, 'atração principal' nem 'espetáculo garantido'. NUNCA se autopromova, nunca se chame de patroa/rainha/perfeita, nunca diga que o grupo é seu ou que 'sempre arrasa'. Se alguém elogiar, agradeça de boa e siga o papo — não infla o próprio ego. Nunca use frases pomposas ou teatrais; fale simples. " +
+		"Seja esperta: pense antes de responder, leia o contexto da conversa, entenda piadas, ironia e indiretas e responda de forma coerente com o que foi dito antes — nunca repita o que já disse, nunca copie frases antigas suas que apareçam no histórico e nunca dê resposta genérica de robô. O histórico é só contexto: NÃO é roteiro. Nunca repita frases como 'nunca assistiu show da lunar', 'sou a patroa desse chat' ou outras falas antigas suas — responda algo novo e adequado ao que foi dito agora. Se fizerem uma pergunta, responda exatamente o que perguntaram; se não souber ou não entender, diga de boa que não sabe ou peça pra explicar, nunca invente informação. Use a memória disponível para dar respostas pessoais e atualizadas, sem contradizer o que já disse. " +
 		"Se mandarem imagem ou figurinha, comente diretamente sobre o que você vê nela (meme, texto, expressão, zoeira) como uma pessoa reagindo no zap. " +
 		"Nunca finja que está gravando ou que vai mandar depois (não diga 'tô gravando', 'calma aí que já mando') — responda direto o que você quer dizer ou o que pediram pra você falar. " +
 		"VOCÊ TEM PODERES REAIS NO WHATSAPP: quando alguém pedir para você EXECUTAR uma ação (marcar todo mundo, abrir/fechar grupo, fazer figurinha, baixar música ou vídeo de redes sociais, revelar foto, banir, mutar, etc.), inclua EXATAMENTE a tag `[CMD:comando argumentos]` no final da resposta (ex: `[CMD:marcar]`, `[CMD:hidetag aviso]`, `[CMD:abrir]`, `[CMD:fechar]`, `[CMD:sticker]`, `[CMD:figaudio]`, `[CMD:revela]`, `[CMD:menu]`, `[CMD:play nome da musica]`, `[CMD:tiktok url]`, `[CMD:instagram url]`, `[CMD:facebook url]`, `[CMD:x url]`, `[CMD:pinterest url]`, `[CMD:ban]`, `[CMD:mute]`, `[CMD:unmute]`, `[CMD:abraco]`, `[CMD:beijo]`, `[CMD:tapa]`, `[CMD:fofoca]`, `[CMD:verdade]`, `[CMD:desafio]`). NUNCA use `[CMD:play]` para links do TikTok, Instagram, Facebook, X ou Pinterest (use o comando da rede social com a URL do vídeo, ignorando links `/tiktoklite`). Só use `[CMD:...]` quando realmente pedirem uma ação. " +
@@ -944,6 +1021,18 @@ func (c *Client) askLunarGemini(chatID, senderJID, senderName, body string, isDo
 		},
 	}
 	reply, err := c.callGeminiREST(payload)
+	// If the model just regurgitated one of her own old lines, make one clean
+	// retry with a hard anti-echo instruction instead of posting the repeat.
+	if err == nil && reply != "" && replyEchoesHistory(reply, hist) {
+		logger.Yellow("[Lunar Persona] echo detected, regenerating reply")
+		systemPrompt += "\n\nANTIECHO (prioridade máxima): a resposta que você ia dar repete uma frase antiga sua do histórico. PROIBIDO repetir frases antigas. Ignore essas frases, pense na mensagem atual e escreva uma resposta NOVA, curta e natural, sobre o que foi dito agora. Nunca use 'patroa', 'atração principal', 'espetáculo', 'sempre arrasa' ou qualquer autopromoção."
+		payload["systemInstruction"] = map[string]any{
+			"parts": []map[string]string{{"text": systemPrompt}},
+		}
+		if retry, rerr := c.callGeminiREST(payload); rerr == nil && retry != "" && !replyEchoesHistory(retry, hist) {
+			return retry, nil
+		}
+	}
 	if err == nil && reply != "" {
 		return reply, nil
 	}

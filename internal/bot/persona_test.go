@@ -239,6 +239,51 @@ func TestSerperPayloadShape(t *testing.T) {
 	}
 }
 
+func TestComposePromptBodyDoesNotMisattributeQuotedBotLine(t *testing.T) {
+	raw := "Nunca assistiu show da lunar ?"
+	// When the quoted line was written by the bot herself, the prompt must
+	// mark it as an old line to ignore, never as something the user just said.
+	bot := composePromptBody(raw, "Nunca assistiu show da lunar ?", true)
+	if !strings.Contains(bot, "mensagem antiga da Lunar") || !strings.Contains(bot, "NÃO repita") {
+		t.Fatalf("bot-quoted body must warn against repeating: %q", bot)
+	}
+	user := composePromptBody(raw, "oi tudo bem", false)
+	if !strings.Contains(user, "respondendo à mensagem") {
+		t.Fatalf("user-quoted body should keep normal context marker: %q", user)
+	}
+}
+
+func TestReplyEchoesHistory(t *testing.T) {
+	hist := []struct{ Role, Text string }{
+		{"user", "[Vitor]: oi lunar"},
+		{"model", "Nunca assistiu show da lunar ?"},
+		{"user", "[LCSX]: eai"},
+		{"model", "Eu acho uma ofensa sem tamanho me comparar com qualquer outra inteligência, logo eu que sou a patroa desse chat inteiro kkkk"},
+	}
+	if !replyEchoesHistory("Nunca assistiu show da lunar?", hist) {
+		t.Fatal("must detect verbatim echo of an old bot line")
+	}
+	if !replyEchoesHistory("nunca assistiu show da lunar?", hist) {
+		t.Fatal("must detect echo ignoring case")
+	}
+	if replyEchoesHistory("Boa noite, tudo bem?", hist) {
+		t.Fatal("new reply must not be flagged as echo")
+	}
+	userOnly := []struct{ Role, Text string }{{"user", "[Vitor]: oi lunar"}}
+	if replyEchoesHistory("oi lunar", userOnly) {
+		t.Fatal("user lines must not count as bot echo")
+	}
+}
+
+func TestNoDivaOrKkkSpamInPrompt(t *testing.T) {
+	prompt := buildLunarSystemPrompt("LCSX", false, nil, nil, "")
+	for _, phrase := range []string{"BAIXA A BOLA", "NÃO é estrela", "NUNCA se autopromova", "no máximo uma vez", "NUNCA termine toda mensagem com 'kkkk'", "NÃO é roteiro"} {
+		if !strings.Contains(prompt, phrase) {
+			t.Errorf("prompt missing anti-diva rule %q", phrase)
+		}
+	}
+}
+
 func TestNeedsWebSearch(t *testing.T) {
 	for _, s := range []string{
 		"quem é o presidente do brasil",
