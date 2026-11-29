@@ -58,6 +58,12 @@ type Client struct {
 	repeatMu sync.Mutex
 	repeat   map[string]repeatTrack
 
+	// Gemini quota is account-wide, so a single 429 means every model and every
+	// retry will fail too. Blocking the whole provider for a short window skips
+	// the useless storm of requests and goes straight to the fallback.
+	geminiMu           sync.Mutex
+	geminiBlockedUntil time.Time
+
 	msgQueue chan *events.Message
 
 	restartFn func()

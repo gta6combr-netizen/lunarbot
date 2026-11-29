@@ -936,16 +936,50 @@ func (d *DB) AppendLunarHistory(chatID, role, content string, keepMax int) {
 	defer d.mu.Unlock()
 	_, _ = d.exec(`INSERT INTO lunar_history (chat_id, role, content, created_at) VALUES (?, ?, ?, ?)`,
 		chatID, role, content, time.Now().UnixMilli())
-	// With a huge cap (1M), trim only occasionally: a DELETE on every message
-	// costs far more than the extra rows. Small caps stay exact for tests.
-	if keepMax >= 100000 {
+	// A DELETE on every message costs more than a few extra rows, so large caps
+	// trim in batches. Small caps stay exact so tests and tiny windows behave
+	// predictably.
+	if keepMax >= 100 {
 		d.historyTrimCount++
-		if d.historyTrimCount%500 != 0 {
+		if d.historyTrimCount%50 != 0 {
 			return
 		}
 	}
 	_, _ = d.exec(`DELETE FROM lunar_history WHERE chat_id = ? AND id NOT IN (SELECT id FROM lunar_history WHERE chat_id = ? ORDER BY id DESC LIMIT ?)`,
 		chatID, chatID, keepMax)
+}
+
+// LunarHistoryStat is one chat's row count in the history table.
+type LunarHistoryStat struct {
+	ChatID string
+	Count  int64
+}
+
+// LunarHistoryStats reports real history growth: total rows plus the biggest
+// chats. The old 1M-per-chat cap meant the trim never fired, so this is the
+// only way to see whether the table is actually growing.
+func (d *DB) LunarHistoryStats(top int) (total int64, chats []LunarHistoryStat, err error) {
+	if top <= 0 {
+		top = 10
+	}
+	d.mu.RLock()
+	defer d.mu.RUnlock()
+	if err = d.queryRow(`SELECT COUNT(*) FROM lunar_history`).Scan(&total); err != nil {
+		return 0, nil, err
+	}
+	rows, err := d.query(`SELECT chat_id, COUNT(*) AS n FROM lunar_history GROUP BY chat_id ORDER BY n DESC LIMIT ?`, top)
+	if err != nil {
+		return total, nil, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var s LunarHistoryStat
+		if err := rows.Scan(&s.ChatID, &s.Count); err != nil {
+			return total, chats, err
+		}
+		chats = append(chats, s)
+	}
+	return total, chats, rows.Err()
 }
 
 func (d *DB) ClearLunarHistory(chatID string) error {

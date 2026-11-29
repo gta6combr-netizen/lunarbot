@@ -61,6 +61,17 @@ func TestDBLifecycle(t *testing.T) {
 		t.Fatalf("unexpected lunar history: %+v", hist)
 	}
 
+	total, chats, err := d.LunarHistoryStats(5)
+	if err != nil {
+		t.Fatalf("history stats failed: %v", err)
+	}
+	if total < 3 {
+		t.Fatalf("history total = %d, want at least 3", total)
+	}
+	if len(chats) == 0 || chats[0].ChatID != gid {
+		t.Fatalf("history stats must report the chat, got %+v", chats)
+	}
+
 	_ = d.AddLunarMemory("user:"+jid, "gosta de rock")
 	_ = d.AddLunarMemory("user:"+jid, "mora no RJ")
 	mems := d.GetLunarMemories("user:"+jid, 10)

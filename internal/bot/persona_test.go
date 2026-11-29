@@ -1,6 +1,7 @@
 package bot
 
 import (
+	"fmt"
 	"net"
 	"strings"
 	"testing"
@@ -316,6 +317,67 @@ func TestValidExternalURL(t *testing.T) {
 	// though the URL itself contains no IP literal.
 	if u, err := validExternalURLWithResolver("https://api.example.com/v1", privateResolver); err == nil {
 		t.Errorf("private DNS answer accepted %v, want rejection", u)
+	}
+}
+
+func TestGeminiCircuitBreaker(t *testing.T) {
+	c := &Client{}
+	if c.geminiBlocked() {
+		t.Fatal("fresh client must not be blocked")
+	}
+	c.blockGemini()
+	if !c.geminiBlocked() {
+		t.Fatal("client must be blocked after a quota error")
+	}
+	// While blocked, calls must fail fast without touching the network.
+	if _, err := c.callGeminiREST(map[string]any{}); err == nil {
+		t.Fatal("call during cooldown must return an error")
+	}
+	// Expired window reopens the circuit.
+	c.geminiMu.Lock()
+	c.geminiBlockedUntil = time.Now().Add(-time.Second)
+	c.geminiMu.Unlock()
+	if c.geminiBlocked() {
+		t.Fatal("expired cooldown must not block")
+	}
+}
+
+func TestIsQuotaError(t *testing.T) {
+	if !isQuotaError(fmt.Errorf("gemini-3.8-flash HTTP 429: quota")) {
+		t.Fatal("429 must be detected as quota error")
+	}
+	if !isQuotaError(fmt.Errorf("RESOURCE_EXHAUSTED")) {
+		t.Fatal("RESOURCE_EXHAUSTED must be detected as quota error")
+	}
+	if isQuotaError(fmt.Errorf("HTTP 500")) || isQuotaError(nil) {
+		t.Fatal("non-quota errors must not open the circuit")
+	}
+}
+
+func TestBuildHMSMessagesWithImage(t *testing.T) {
+	hist := []struct{ Role, Text string }{{"user", "[Leo]: oi"}, {"model", "oi leo"}}
+	plain := buildHMSMessages("sys", hist, "[Leo]: e essa foto?", nil, "")
+	if len(plain) != 4 {
+		t.Fatalf("plain message count = %d, want 4", len(plain))
+	}
+	if _, ok := plain[3]["content"].(string); !ok {
+		t.Fatal("plain request must keep string content")
+	}
+
+	withImg := buildHMSMessages("sys", hist, "[Leo]: e essa foto?", []byte{1, 2, 3}, "image/jpeg")
+	if len(withImg) != 4 {
+		t.Fatalf("image message count = %d, want 4", len(withImg))
+	}
+	parts, ok := withImg[3]["content"].([]map[string]any)
+	if !ok {
+		t.Fatal("image request must use typed content parts")
+	}
+	if len(parts) != 2 || parts[0]["type"] != "text" || parts[1]["type"] != "image_url" {
+		t.Fatalf("unexpected parts: %+v", parts)
+	}
+	img, ok := parts[1]["image_url"].(map[string]string)
+	if !ok || !strings.HasPrefix(img["url"], "data:image/jpeg;base64,") {
+		t.Fatalf("image must be a data URI, got %+v", parts[1]["image_url"])
 	}
 }
 

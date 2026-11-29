@@ -39,9 +39,9 @@ var (
 		"gemini-3.5-flash-lite",
 		"gemini-3-flash-preview",
 	}
-	lunarContextTurns = 24      // janela curta no prompt: 150 turnos fazia Lunar imitar piadas velhas e repetir frases antigas. O banco segue guardando até lunarHistoryKeep.
-	lunarHistoryKeep  = 1000000 // mensagens retidas no banco por conversa (1M)
-	lunarMemoryLimit  = 2000    // fatos retidos por usuário/grupo
+	lunarContextTurns = 24   // janela curta no prompt: 150 turnos fazia Lunar imitar piadas velhas e repetir frases antigas. O banco segue guardando até lunarHistoryKeep.
+	lunarHistoryKeep  = 2000 // mensagens retidas no banco por conversa; o prompt só usa 24, o resto serve para .resumir e análise
+	lunarMemoryLimit  = 2000 // fatos retidos por usuário/grupo
 )
 
 // containsAny reports whether s contains any of the given substrings.
@@ -1037,7 +1037,7 @@ func (c *Client) askLunarGemini(chatID, senderJID, senderName, body string, isDo
 		// Retry still echoed or failed: use the same anti-echo instruction on
 		// the fallback provider instead of posting the stale line.
 		if c.cfg != nil && c.cfg.HMSAPIKey != "" {
-			if hmsReply, hmsErr := c.callHMSChat(antiEchoPrompt, hist, userMsg); hmsErr == nil && hmsReply != "" && !replyEchoesHistory(hmsReply, hist) {
+			if hmsReply, hmsErr := c.callHMSChatWithImage(antiEchoPrompt, hist, userMsg, imgData, imgMime); hmsErr == nil && hmsReply != "" && !replyEchoesHistory(hmsReply, hist) {
 				logger.Green("[Lunar Reply] provider=hms (anti-echo retry)")
 				return hmsReply, nil
 			} else if hmsErr != nil {
@@ -1055,7 +1055,7 @@ func (c *Client) askLunarGemini(chatID, senderJID, senderName, body string, isDo
 	// tone lock and anti-echo rules stay in force.
 	if c.cfg != nil && c.cfg.HMSAPIKey != "" {
 		logger.Yellow("[Lunar Persona] Gemini unavailable, trying HMS fallback")
-		if hmsReply, hmsErr := c.callHMSChat(systemPrompt, hist, userMsg); hmsErr == nil && hmsReply != "" {
+		if hmsReply, hmsErr := c.callHMSChatWithImage(systemPrompt, hist, userMsg, imgData, imgMime); hmsErr == nil && hmsReply != "" {
 			logger.Green("[Lunar Reply] provider=hms")
 			return hmsReply, nil
 		} else if hmsErr != nil {
@@ -1182,10 +1182,45 @@ func validExternalURLWithResolver(raw string, lookup func(host string) ([]net.IP
 	return u, nil
 }
 
+// buildHMSMessages assembles the OpenAI-compatible message list. With an image,
+// the last user turn becomes typed content parts (text + image_url data URI) so
+// a multimodal provider can actually see the picture instead of answering as
+// if the attachment never existed.
+func buildHMSMessages(systemPrompt string, hist []struct{ Role, Text string }, userMsg string, imgData []byte, imgMime string) []map[string]any {
+	messages := make([]map[string]any, 0, len(hist)+2)
+	messages = append(messages, map[string]any{"role": "system", "content": systemPrompt})
+	for _, h := range hist {
+		role := h.Role
+		if role != "assistant" && role != "user" {
+			role = "user"
+		}
+		messages = append(messages, map[string]any{"role": role, "content": h.Text})
+	}
+	if len(imgData) > 0 && imgMime != "" {
+		dataURI := "data:" + imgMime + ";base64," + base64.StdEncoding.EncodeToString(imgData)
+		messages = append(messages, map[string]any{
+			"role": "user",
+			"content": []map[string]any{
+				{"type": "text", "text": userMsg},
+				{"type": "image_url", "image_url": map[string]string{"url": dataURI}},
+			},
+		})
+		return messages
+	}
+	return append(messages, map[string]any{"role": "user", "content": userMsg})
+}
+
 // callHMSChat sends an OpenAI-compatible chat request to the fallback
 // provider. The system prompt and recent history are passed as messages so
 // the persona, tone lock and anti-echo rules stay in force.
 func (c *Client) callHMSChat(systemPrompt string, hist []struct{ Role, Text string }, userMsg string) (string, error) {
+	return c.callHMSChatWithImage(systemPrompt, hist, userMsg, nil, "")
+}
+
+// callHMSChatWithImage is callHMSChat plus optional image input. OpenAI-style
+// providers expect multimodal content as an array of typed parts, with the
+// image embedded as a data URI.
+func (c *Client) callHMSChatWithImage(systemPrompt string, hist []struct{ Role, Text string }, userMsg string, imgData []byte, imgMime string) (string, error) {
 	if c.cfg == nil || c.cfg.HMSAPIKey == "" {
 		return "", fmt.Errorf("HMS key not configured")
 	}
@@ -1198,15 +1233,7 @@ func (c *Client) callHMSChat(systemPrompt string, hist []struct{ Role, Text stri
 		model = "deepseek-v4.1-flash-free"
 	}
 	endpoint := strings.TrimRight(base.String(), "/") + "/chat/completions"
-	messages := []map[string]string{{"role": "system", "content": systemPrompt}}
-	for _, h := range hist {
-		role := h.Role
-		if role != "assistant" && role != "user" {
-			role = "user"
-		}
-		messages = append(messages, map[string]string{"role": role, "content": h.Text})
-	}
-	messages = append(messages, map[string]string{"role": "user", "content": userMsg})
+	messages := buildHMSMessages(systemPrompt, hist, userMsg, imgData, imgMime)
 	body, err := json.Marshal(map[string]any{
 		"model":    model,
 		"messages": messages,
@@ -1250,19 +1277,50 @@ func (c *Client) callHMSChat(systemPrompt string, hist []struct{ Role, Text stri
 	return strings.TrimSpace(parsed.Choices[0].Message.Content), nil
 }
 
+// geminiCooldown is how long the provider is skipped after a quota error.
+// Short enough to recover on its own, long enough to stop burning requests on
+// every incoming message.
+const geminiCooldown = 3 * time.Minute
+
+// geminiBlocked reports whether the provider is in quota cooldown.
+func (c *Client) geminiBlocked() bool {
+	c.geminiMu.Lock()
+	defer c.geminiMu.Unlock()
+	return time.Now().Before(c.geminiBlockedUntil)
+}
+
+// blockGemini opens the circuit after a quota error.
+func (c *Client) blockGemini() {
+	c.geminiMu.Lock()
+	defer c.geminiMu.Unlock()
+	c.geminiBlockedUntil = time.Now().Add(geminiCooldown)
+}
+
+// isQuotaError reports whether the error is a quota/rate-limit response, which
+// is account-wide and will not succeed on another model or retry.
+func isQuotaError(err error) bool {
+	if err == nil {
+		return false
+	}
+	s := err.Error()
+	return strings.Contains(s, "429") || strings.Contains(s, "RESOURCE_EXHAUSTED")
+}
+
 func (c *Client) callGeminiREST(payload map[string]any) (string, error) {
+	if c.geminiBlocked() {
+		return "", fmt.Errorf("gemini quota cooldown active (429)")
+	}
 	text, err := c.callGeminiModels(payload)
+	if isQuotaError(err) {
+		c.blockGemini()
+		logger.Yellow("[Lunar Model] quota exhausted, skipping Gemini for %s", geminiCooldown)
+		return "", err
+	}
 	if err == nil && text != "" {
 		return text, nil
 	}
 	// Google Search grounding is model-dependent. If every model rejected the
 	// tools field, retry without it so the bot still answers from knowledge.
-	// When an OpenAI-compatible fallback is configured, a quota error must not be
-	// masked by a knowledge-only retry: let the caller switch providers so real
-	// time search context still reaches the model.
-	if c.cfg != nil && c.cfg.HMSAPIKey != "" && err != nil && strings.Contains(err.Error(), "429") {
-		return "", err
-	}
 	if _, hasTools := payload["tools"]; hasTools {
 		plain := make(map[string]any, len(payload))
 		for k, v := range payload {
