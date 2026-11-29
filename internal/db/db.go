@@ -1,10 +1,12 @@
 package db
 
 import (
+	"crypto/rand"
 	"database/sql"
 	"encoding/json"
 	"fmt"
 	"math"
+	"math/big"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -235,6 +237,22 @@ func (d *DB) migrate() error {
 			UNIQUE(scope_id, fact)
 		);`, idCol),
 		`CREATE INDEX IF NOT EXISTS idx_lunar_memories_scope ON lunar_memories (scope_id);`,
+		// Simi: pares pergunta->resposta aprendidos da conversa do grupo.
+		fmt.Sprintf(`CREATE TABLE IF NOT EXISTS simi_pairs (
+			id %s,
+			group_id TEXT NOT NULL,
+			prompt TEXT NOT NULL,
+			reply TEXT NOT NULL,
+			created_at BIGINT DEFAULT 0,
+			UNIQUE(group_id, prompt, reply)
+		);`, idCol),
+		`CREATE INDEX IF NOT EXISTS idx_simi_pairs_group ON simi_pairs (group_id, prompt);`,
+		// Palavras proibidas por grupo, filtradas antes de chegar na persona.
+		`CREATE TABLE IF NOT EXISTS banned_words (
+			group_id TEXT NOT NULL,
+			word TEXT NOT NULL,
+			PRIMARY KEY (group_id, word)
+		);`,
 	}
 
 	for _, s := range stmts {
@@ -838,6 +856,195 @@ func (d *DB) GetAutoreplies(groupID string) map[string]string {
 		}
 	}
 	return out
+}
+
+// Simi: aprendizado de pares pergunta->resposta por grupo.
+//
+// Cada mensagem recebida vira resposta da mensagem anterior do grupo quando o
+// autor é outro membro. Isso é o que dá o efeito "o bot fala como o grupo" sem
+// depender de modelo nenhum.
+func (d *DB) LearnSimiPair(groupID, prompt, reply string) error {
+	prompt = strings.TrimSpace(prompt)
+	reply = strings.TrimSpace(reply)
+	if prompt == "" || reply == "" {
+		return nil
+	}
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	_, err := d.exec(`INSERT INTO simi_pairs (group_id, prompt, reply, created_at) VALUES (?, ?, ?, ?)
+		ON CONFLICT(group_id, prompt, reply) DO NOTHING`,
+		groupID, strings.ToLower(prompt), reply, time.Now().UnixMilli())
+	return err
+}
+
+// SimiReplies devolve as respostas conhecidas para um prompt exato.
+func (d *DB) SimiReplies(groupID, prompt string) []string {
+	prompt = strings.ToLower(strings.TrimSpace(prompt))
+	if prompt == "" {
+		return nil
+	}
+	d.mu.RLock()
+	defer d.mu.RUnlock()
+	rows, err := d.query(`SELECT reply FROM simi_pairs WHERE group_id = ? AND prompt = ? LIMIT 20`, groupID, prompt)
+	if err != nil {
+		return nil
+	}
+	defer rows.Close()
+	var out []string
+	for rows.Next() {
+		var r string
+		if rows.Scan(&r) == nil {
+			out = append(out, r)
+		}
+	}
+	return out
+}
+
+// SimiSearch faz busca exata, depois parcial, depois por palavra-chave.
+func (d *DB) SimiSearch(groupID, text string) string {
+	text = strings.ToLower(strings.TrimSpace(text))
+	if len([]rune(text)) < 2 {
+		return ""
+	}
+	if replies := d.SimiReplies(groupID, text); len(replies) > 0 {
+		return replies[randIndex(len(replies))]
+	}
+
+	d.mu.RLock()
+	defer d.mu.RUnlock()
+
+	// Parcial: o texto contém um prompt conhecido, ou vice-versa.
+	rows, err := d.query(`SELECT prompt, reply FROM simi_pairs WHERE group_id = ? LIMIT 500`, groupID)
+	if err != nil {
+		return ""
+	}
+	defer rows.Close()
+
+	type pair struct{ prompt, reply string }
+	var pairs []pair
+	for rows.Next() {
+		var p, r string
+		if rows.Scan(&p, &r) == nil {
+			pairs = append(pairs, pair{p, r})
+		}
+	}
+
+	var partial []string
+	for _, p := range pairs {
+		if len([]rune(p.prompt)) < 3 {
+			continue
+		}
+		if strings.Contains(p.prompt, text) || strings.Contains(text, p.prompt) {
+			partial = append(partial, p.reply)
+		}
+	}
+	if len(partial) > 0 {
+		return partial[randIndex(len(partial))]
+	}
+
+	// Palavra-chave: precisa de pelo menos duas palavras úteis.
+	words := strings.Fields(text)
+	var keys []string
+	for _, w := range words {
+		if len([]rune(w)) > 2 {
+			keys = append(keys, w)
+		}
+	}
+	if len(keys) < 2 {
+		return ""
+	}
+	var matches []string
+	for _, p := range pairs {
+		for _, w := range keys {
+			if strings.Contains(p.prompt, w) {
+				matches = append(matches, p.reply)
+				break
+			}
+		}
+	}
+	if len(matches) > 0 {
+		return matches[randIndex(len(matches))]
+	}
+	return ""
+}
+
+// randIndex picks a uniform index in [0,n) using crypto/rand.
+func randIndex(n int) int {
+	if n <= 1 {
+		return 0
+	}
+	v, err := rand.Int(rand.Reader, big.NewInt(int64(n)))
+	if err != nil {
+		return 0
+	}
+	return int(v.Int64())
+}
+
+func (d *DB) CountSimiPairs(groupID string) int {
+	d.mu.RLock()
+	defer d.mu.RUnlock()
+	var n int
+	_ = d.queryRow(`SELECT COUNT(*) FROM simi_pairs WHERE group_id = ?`, groupID).Scan(&n)
+	return n
+}
+
+func (d *DB) ClearSimi(groupID string) error {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	_, err := d.exec(`DELETE FROM simi_pairs WHERE group_id = ?`, groupID)
+	return err
+}
+
+// Palavras proibidas
+func (d *DB) AddBannedWord(groupID, word string) error {
+	word = strings.ToLower(strings.TrimSpace(word))
+	if word == "" {
+		return nil
+	}
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	_, err := d.exec(`INSERT INTO banned_words (group_id, word) VALUES (?, ?) ON CONFLICT(group_id, word) DO NOTHING`, groupID, word)
+	return err
+}
+
+func (d *DB) RemoveBannedWord(groupID, word string) error {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	_, err := d.exec(`DELETE FROM banned_words WHERE group_id = ? AND word = ?`, groupID, strings.ToLower(strings.TrimSpace(word)))
+	return err
+}
+
+func (d *DB) ListBannedWords(groupID string) []string {
+	d.mu.RLock()
+	defer d.mu.RUnlock()
+	rows, err := d.query(`SELECT word FROM banned_words WHERE group_id = ? ORDER BY word`, groupID)
+	if err != nil {
+		return nil
+	}
+	defer rows.Close()
+	var out []string
+	for rows.Next() {
+		var w string
+		if rows.Scan(&w) == nil {
+			out = append(out, w)
+		}
+	}
+	return out
+}
+
+// MatchBannedWord devolve a primeira palavra proibida encontrada no texto.
+func (d *DB) MatchBannedWord(groupID, text string) string {
+	words := d.ListBannedWords(groupID)
+	if len(words) == 0 {
+		return ""
+	}
+	lower := strings.ToLower(text)
+	for _, w := range words {
+		if strings.Contains(lower, w) {
+			return w
+		}
+	}
+	return ""
 }
 
 // Agendamentos Fechar

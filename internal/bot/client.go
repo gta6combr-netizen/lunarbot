@@ -60,6 +60,11 @@ type Client struct {
 	repeatMu sync.Mutex
 	repeat   map[string]repeatTrack
 
+	// Simi keeps the last message per group so the next message from a
+	// different member can be learned as its reply.
+	simiMu sync.Mutex
+	simi   map[string]simiLast
+
 	// Gemini quota is account-wide, so a single 429 means every model and every
 	// retry will fail too. Blocking the whole provider for a short window skips
 	// the useless storm of requests and goes straight to the fallback.
@@ -113,6 +118,7 @@ func NewClient(cfg *config.Config, database *db.DB, reg *commands.Registry, useC
 		seen:       make(map[string]time.Time),
 		flood:      make(map[string][]time.Time),
 		repeat:     make(map[string]repeatTrack),
+		simi:       make(map[string]simiLast),
 		restartFn:  restartFn,
 	}
 	logger.Green("[Lunar Search] keys: gemini=%t tavily=%t serper=%t hms=%t",

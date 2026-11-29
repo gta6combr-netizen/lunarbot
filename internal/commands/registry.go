@@ -143,4 +143,5 @@ func RegisterAll(r *Registry) {
 	registerDownloads(r)
 	registerExtras(r)
 	registerResenha(r)
+	registerSimi(r)
 }

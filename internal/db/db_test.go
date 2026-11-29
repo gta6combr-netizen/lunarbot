@@ -109,3 +109,84 @@ func TestAntifloodDefaultsOn(t *testing.T) {
 		}
 	}
 }
+
+func TestSimiLearningAndSearch(t *testing.T) {
+	d, err := Open(t.TempDir())
+	if err != nil {
+		t.Fatalf("Open failed: %v", err)
+	}
+	defer d.Close()
+
+	gid := "120363000000000000@g.us"
+	other := "120363000000000001@g.us"
+
+	_ = d.LearnSimiPair(gid, "bom dia", "bom dia, tudo bem?")
+	_ = d.LearnSimiPair(gid, "bom dia", "dia bom demais")
+	_ = d.LearnSimiPair(gid, "qual a boa", "a boa é dormir")
+
+	// Duplicated pair must not inflate the count.
+	_ = d.LearnSimiPair(gid, "bom dia", "bom dia, tudo bem?")
+	if n := d.CountSimiPairs(gid); n != 3 {
+		t.Fatalf("pairs = %d, want 3", n)
+	}
+
+	if got := d.SimiSearch(gid, "BOM DIA"); got == "" {
+		t.Fatal("exact match must be case-insensitive")
+	}
+	if got := d.SimiSearch(gid, "qual a boa"); got != "a boa é dormir" {
+		t.Fatalf("exact reply = %q", got)
+	}
+	// Partial: input contains a known prompt.
+	if got := d.SimiSearch(gid, "e ai, bom dia pra voces"); got == "" {
+		t.Fatal("partial match must find the known prompt")
+	}
+	// Keyword fallback needs two useful words.
+	if got := d.SimiSearch(gid, "bom dia galera"); got == "" {
+		t.Fatal("keyword match must find a reply")
+	}
+	if got := d.SimiSearch(gid, "assunto aleatorio sem relacao"); got != "" {
+		t.Fatalf("unrelated text must not match, got %q", got)
+	}
+
+	// Isolation between groups.
+	if got := d.SimiSearch(other, "bom dia"); got != "" {
+		t.Fatalf("other group must be isolated, got %q", got)
+	}
+
+	if err := d.ClearSimi(gid); err != nil {
+		t.Fatalf("clear: %v", err)
+	}
+	if n := d.CountSimiPairs(gid); n != 0 {
+		t.Fatalf("after clear pairs = %d", n)
+	}
+}
+
+func TestBannedWords(t *testing.T) {
+	d, err := Open(t.TempDir())
+	if err != nil {
+		t.Fatalf("Open failed: %v", err)
+	}
+	defer d.Close()
+
+	gid := "120363000000000000@g.us"
+	if got := d.MatchBannedWord(gid, "texto qualquer"); got != "" {
+		t.Fatalf("empty filter must not match, got %q", got)
+	}
+
+	_ = d.AddBannedWord(gid, "Palavrão")
+	_ = d.AddBannedWord(gid, "spam")
+	if words := d.ListBannedWords(gid); len(words) != 2 {
+		t.Fatalf("words = %v", words)
+	}
+	if got := d.MatchBannedWord(gid, "isso é um PALAVRÃO mesmo"); got != "palavrão" {
+		t.Fatalf("match must be case-insensitive, got %q", got)
+	}
+	if got := d.MatchBannedWord(gid, "mensagem limpa"); got != "" {
+		t.Fatalf("clean text must not match, got %q", got)
+	}
+
+	_ = d.RemoveBannedWord(gid, "palavrão")
+	if got := d.MatchBannedWord(gid, "PALAVRÃO"); got != "" {
+		t.Fatalf("removed word must stop matching, got %q", got)
+	}
+}

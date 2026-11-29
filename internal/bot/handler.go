@@ -211,6 +211,49 @@ func (c *Client) clearRepeat(groupID, userID string) {
 	c.repeatMu.Unlock()
 }
 
+// simiLast is the previous message in a group, kept so the next message from
+// someone else can be learned as a reply to it.
+type simiLast struct {
+	text   string
+	sender string
+	at     time.Time
+}
+
+const (
+	simiMinChars = 2
+	simiMaxChars = 300
+	simiTTL      = 5 * time.Minute
+)
+
+// learnSimi records the current message as a possible reply to the previous
+// message of another member in the same group.
+func (c *Client) learnSimi(groupID, sender, text string) {
+	text = strings.TrimSpace(text)
+	if n := len([]rune(text)); n < simiMinChars || n > simiMaxChars {
+		return
+	}
+	now := time.Now()
+
+	c.simiMu.Lock()
+	prev, ok := c.simi[groupID]
+	c.simi[groupID] = simiLast{text: text, sender: sender, at: now}
+	if len(c.simi) > 500 {
+		for k, v := range c.simi {
+			if now.Sub(v.at) > simiTTL {
+				delete(c.simi, k)
+			}
+		}
+	}
+	c.simiMu.Unlock()
+
+	if !ok || prev.sender == sender || now.Sub(prev.at) > simiTTL {
+		return
+	}
+	if err := c.db.LearnSimiPair(groupID, prev.text, text); err != nil {
+		logger.Yellow("[Simi] falha ao aprender par: %v", err)
+	}
+}
+
 func samePhone(a, b string) bool {
 	da := config.CleanNumber(a)
 	db := config.CleanNumber(b)
@@ -262,6 +305,12 @@ func (c *Client) handleMessage(evt *events.Message) {
 	body := strings.TrimSpace(extractBody(evt.Message))
 	if evt.Info.IsFromMe && !strings.HasPrefix(body, prefix) {
 		return
+	}
+
+	// Simi learns from plain conversation only: no commands, no bot output.
+	if isGroup && !evt.Info.IsFromMe && body != "" && !strings.HasPrefix(body, prefix) &&
+		c.db.GetGroupFeature(chat.String(), "simi") {
+		c.learnSimi(chat.String(), permSender.String(), body)
 	}
 
 	// Dono check (handles BR 9th digit & LID/PN)
@@ -385,6 +434,17 @@ func (c *Client) handleMessage(evt *events.Message) {
 					_ = c.ReplyText(evt, resp)
 					break
 				}
+			}
+		}
+
+		// Filtro de palavras proibidas: apaga e avisa, sem passar pela persona.
+		if body != "" {
+			if word := c.db.MatchBannedWord(gid, body); word != "" {
+				if isBotAdmin {
+					_ = c.DeleteMessage(chat, evt.Info.Sender, evt.Info.ID)
+				}
+				_ = c.SendText(chat, fmt.Sprintf("🚫 %s, essa palavra não é permitida aqui.", "@"+permSender.User), permSender.String())
+				return
 			}
 		}
 	}
