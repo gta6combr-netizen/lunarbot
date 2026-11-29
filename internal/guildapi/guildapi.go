@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"nyxbot-go/internal/db"
+	"nyxbot-go/internal/latam"
 	"nyxbot-go/internal/logger"
 
 	"go.mau.fi/whatsmeow/types"
@@ -32,6 +33,7 @@ type Bot interface {
 type Server struct {
 	db         *db.DB
 	bot        Bot
+	latam      *latam.Sync
 	key        string
 	origin     string
 	webhookURL string
@@ -60,10 +62,11 @@ type webhookPayload struct {
 
 // New builds the API server. A configured webhook is validated at startup so a
 // bad or internal destination fails loudly instead of being used at runtime.
-func New(database *db.DB, b Bot, key, origin, webhookURL, webhookKey string) (*Server, error) {
+func New(database *db.DB, b Bot, sync *latam.Sync, key, origin, webhookURL, webhookKey string) (*Server, error) {
 	s := &Server{
 		db:         database,
 		bot:        b,
+		latam:      sync,
 		key:        strings.TrimSpace(key),
 		origin:     strings.TrimSpace(origin),
 		webhookURL: strings.TrimSpace(webhookURL),
@@ -154,6 +157,7 @@ func (s *Server) handleWarn(w http.ResponseWriter, r *http.Request) {
 	}
 
 	count := s.db.AddWarn(group.String(), user.String(), strings.TrimSpace(req.Reason))
+	s.latam.Warn(group.String(), user.String(), user.User, req.Reason, "Painel da guilda", count)
 	removed := false
 	if count >= 3 && s.bot != nil && s.bot.IsGroupAdmin(group) {
 		removed = s.bot.RemoveGroupParticipant(group, user) == nil
@@ -191,6 +195,7 @@ func (s *Server) handleUnwarn(w http.ResponseWriter, r *http.Request) {
 	}
 
 	count := s.db.RemoveWarn(group.String(), user.String())
+	s.latam.Unwarn(user.String(), req.Reason)
 	if s.bot != nil {
 		_ = s.bot.SendText(group, fmt.Sprintf("✅ Advertência removida de @%s (*%d/3).", user.User, count), user.String())
 	}

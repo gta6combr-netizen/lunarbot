@@ -283,6 +283,7 @@ func registerAdmin(r *Registry) {
 				return ctx.Reply("❗ Marque ou responda alguém.")
 			}
 			count := ctx.DB.AddWarn(ctx.From.String(), target.String(), ctx.Q)
+			ctx.LATAM.Warn(ctx.From.String(), target.String(), ctx.PushName, ctx.Q, ctx.PushName, count)
 			if count >= 3 && ctx.IsBotAdmin {
 				_, _ = ctx.Bot.Raw().UpdateGroupParticipants(context.Background(), ctx.From, []types.JID{target}, whatsmeow.ParticipantChangeRemove)
 				return ctx.Bot.SendText(ctx.From, fmt.Sprintf("⚠️ %s atingiu *3/3 advertências* e foi removido!", mentionTag(target)), target.String())
@@ -300,6 +301,7 @@ func registerAdmin(r *Registry) {
 				return ctx.Reply("❗ Marque ou responda alguém.")
 			}
 			count := ctx.DB.RemoveWarn(ctx.From.String(), target.String())
+			ctx.LATAM.Unwarn(target.String(), ctx.Q)
 			return ctx.Bot.SendText(ctx.From, fmt.Sprintf("✅ Advertência removida de %s (*%d/3*).", mentionTag(target), count), target.String())
 		},
 	})

@@ -35,9 +35,10 @@ var lunarMentionRE = regexp.MustCompile(`(?i)\b(l[uv]n?[a40@*]r(\s*bot)?|lu[0o@]
 var (
 	personaHTTP = &http.Client{Timeout: 20 * time.Second}
 	lunarModels = []string{
-		"gemini-3.8-flash",
-		"gemini-3.5-flash-lite",
 		"gemini-3-flash-preview",
+		"gemini-3.8-flash",
+		"gemini-3.1-flash-lite-preview",
+		"gemini-flash-latest",
 	}
 	lunarContextTurns = 24   // janela curta no prompt: 150 turnos fazia Lunar imitar piadas velhas e repetir frases antigas. O banco segue guardando até lunarHistoryKeep.
 	lunarHistoryKeep  = 2000 // mensagens retidas no banco por conversa; o prompt só usa 24, o resto serve para .resumir e análise

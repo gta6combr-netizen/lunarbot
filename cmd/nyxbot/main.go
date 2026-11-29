@@ -17,6 +17,7 @@ import (
 	"nyxbot-go/internal/config"
 	"nyxbot-go/internal/db"
 	"nyxbot-go/internal/guildapi"
+	"nyxbot-go/internal/latam"
 	"nyxbot-go/internal/logger"
 
 	"go.mau.fi/whatsmeow/types"
@@ -72,6 +73,14 @@ func main() {
 		os.Exit(1)
 	}
 	defer client.Disconnect()
+
+	latamSync, err := latam.New(cfg.SupabaseURL, cfg.SupabaseKey)
+	if err != nil {
+		logger.Red("Erro ao configurar LATAM Supabase: %v", err)
+		os.Exit(1)
+	}
+	client.SetLATAM(latamSync)
+	logger.Green("🔄 LATAM Supabase sync: %t", latamSync != nil)
 
 	// Temp cleanup goroutine
 	go func() {
@@ -153,7 +162,7 @@ func main() {
 
 	// Guild website bridge: warn/unwarn/list/say, behind GUILD_API_KEY.
 	guildAPI, err := guildapi.New(
-		database, client, cfg.GuildAPIKey,
+		database, client, latamSync, cfg.GuildAPIKey,
 		os.Getenv("GUILD_ORIGIN"),
 		os.Getenv("GUILD_WEBHOOK_URL"),
 		os.Getenv("GUILD_WEBHOOK_KEY"),

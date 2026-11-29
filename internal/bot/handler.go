@@ -473,6 +473,7 @@ func (c *Client) executeCommand(
 		Bot:          c,
 		DB:           c.db,
 		Config:       c.cfg,
+		LATAM:        c.latam,
 		Registry:     c.registry,
 		Event:        evt,
 		Message:      unwrapMsg(evt.Message),

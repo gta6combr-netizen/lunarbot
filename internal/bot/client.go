@@ -15,6 +15,7 @@ import (
 	"nyxbot-go/internal/commands"
 	"nyxbot-go/internal/config"
 	"nyxbot-go/internal/db"
+	"nyxbot-go/internal/latam"
 	"nyxbot-go/internal/logger"
 
 	_ "github.com/jackc/pgx/v5/stdlib"
@@ -41,6 +42,7 @@ type Client struct {
 	db       *db.DB
 	cfg      *config.Config
 	registry *commands.Registry
+	latam    *latam.Sync
 
 	qrMu        sync.RWMutex
 	currentQR   []byte
@@ -67,6 +69,11 @@ type Client struct {
 	msgQueue chan *events.Message
 
 	restartFn func()
+}
+
+// SetLATAM attaches the optional guild-panel sync after construction.
+func (c *Client) SetLATAM(s *latam.Sync) {
+	c.latam = s
 }
 
 func NewClient(cfg *config.Config, database *db.DB, reg *commands.Registry, useCode bool, restartFn func()) (*Client, error) {

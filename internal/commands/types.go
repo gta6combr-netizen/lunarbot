@@ -4,6 +4,7 @@ import (
 	"context"
 	"nyxbot-go/internal/config"
 	"nyxbot-go/internal/db"
+	"nyxbot-go/internal/latam"
 
 	"go.mau.fi/whatsmeow"
 	"go.mau.fi/whatsmeow/proto/waE2E"
@@ -44,6 +45,7 @@ type Context struct {
 	Bot          BotAPI
 	DB           *db.DB
 	Config       *config.Config
+	LATAM        *latam.Sync
 	Registry     *Registry
 	Event        *events.Message
 	Message      *waE2E.Message

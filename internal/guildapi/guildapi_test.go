@@ -38,7 +38,7 @@ func newTestServer(t *testing.T) (*Server, *db.DB, *fakeBot) {
 	}
 	t.Cleanup(func() { _ = d.Close() })
 	bot := &fakeBot{admin: true}
-	s, err := New(d, bot, "chave-secreta", "", "", "")
+	s, err := New(d, bot, nil, "chave-secreta", "", "", "")
 	if err != nil {
 		t.Fatalf("new server: %v", err)
 	}
