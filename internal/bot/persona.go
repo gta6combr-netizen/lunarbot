@@ -1365,43 +1365,38 @@ func needsWebSearch(body string) bool {
 }
 
 func lunarFallbackReply(senderName, body string, isDono bool, ownerName string) string {
-	lower := strings.ToLower(body)
+	lower := strings.ToLower(strings.TrimSpace(body))
 	if ownerName == "" {
 		ownerName = "meu dono"
 	}
+	neutral := classifyTone(body)
 	var pool []string
 	switch {
-	case strings.Contains(lower, "dono") || strings.Contains(lower, "minha"):
-		if isDono {
-			pool = []string{
-				"sou sua sim, chefe 🌙 manda",
-				"sim, você que manda em mim 😌",
-			}
-		} else {
-			pool = []string{
-				fmt.Sprintf("opa, calma aí que eu já tenho dono (%s) 💅", ownerName),
-				fmt.Sprintf("sua? nem vem, eu sou do %s", ownerName),
-			}
-		}
-	case strings.Contains(lower, "chata") || strings.Contains(lower, "burra") || strings.Contains(lower, "cala") || strings.Contains(lower, "merda") || strings.Contains(lower, "porra") || strings.Contains(lower, "fdp") || strings.Contains(lower, "otaria"):
+	case isDono:
 		pool = []string{
-			"vai se fuder então, quem pediu tua opinião? 😤",
-			"cala a boca tu porra, baixa a bola comigo",
-			"ih ala o otário querendo crescer pra cima de mim, se enxerga",
-			"fala direito comigo caralho, não sou tua colega não 👀",
+			"tô aqui, dono 🌙 o que foi?",
+			"fala, tô ouvindo",
+			"chamou? manda aí",
+			"oi! tudo bem?",
 		}
-	case strings.Contains(lower, "oi") || strings.Contains(lower, "olá") || strings.Contains(lower, "ola") || strings.Contains(lower, "eai"):
-		if isDono {
-			pool = []string{
-				"oi meu dono 🌙 o que manda hoje?",
-				"fala chefe, tô aqui ✨",
-			}
-		} else {
-			pool = []string{
-				fmt.Sprintf("oi %s, tudo bem? 👀", senderName),
-				"e aí! falou comigo?",
-				"opa, tô por aqui sim ✨",
-			}
+	case !neutral:
+		// Real aggression only. Playful teasing ("otário" between friends)
+		// goes through classifyTone and lands in the friendly branch.
+		pool = []string{
+			"ei, baixa a bola comigo",
+			"fala de boa que eu respondo de boa",
+			"não vim aqui pra briga não viu",
+		}
+	case strings.Contains(lower, "dono") || strings.Contains(lower, "minha"):
+		pool = []string{
+			fmt.Sprintf("sou do %s 🌙", ownerName),
+			fmt.Sprintf("já tenho dono, ele é o %s", ownerName),
+		}
+	case strings.HasPrefix(lower, "oi") || strings.HasPrefix(lower, "olá") || strings.HasPrefix(lower, "ola") || strings.HasPrefix(lower, "eai") || strings.HasPrefix(lower, "e a i"):
+		pool = []string{
+			fmt.Sprintf("oi %s, tudo bem? 👀", senderName),
+			"e aí! falou comigo?",
+			"opa, tô por aqui sim 🌙",
 		}
 	case strings.Contains(lower, "tudo bem") || strings.Contains(lower, "td bem") || strings.Contains(lower, "como vai"):
 		pool = []string{
@@ -1411,24 +1406,16 @@ func lunarFallbackReply(senderName, body string, isDono bool, ownerName string) 
 		}
 	case strings.Contains(lower, "?"):
 		pool = []string{
-			"olha, boa pergunta kkk me conta mais",
+			"boa pergunta, me conta mais",
 			"depende hein 👀 explica direito isso aí",
 			"sei não viu, o que você acha?",
 		}
 	default:
-		if isDono {
-			pool = []string{
-				"chamou, dono? 🌙 tô ouvindo",
-				"fala comigo chefe 👀",
-			}
-		} else {
-			pool = []string{
-				fmt.Sprintf("chamou %s? 👀", senderName),
-				"tô ouvindo, manda a boa",
-				"oii, fala comigo 🌙",
-				"eita, que foi? kkk",
-				"tô aqui! o que rolou?",
-			}
+		pool = []string{
+			fmt.Sprintf("tô ouvindo %s, manda a boa 👀", senderName),
+			"oii, fala comigo 🌙",
+			"tô aqui! o que rolou?",
+			"eita, que foi?",
 		}
 	}
 	n, _ := rand.Int(rand.Reader, big.NewInt(int64(len(pool))))

@@ -275,6 +275,27 @@ func TestReplyEchoesHistory(t *testing.T) {
 	}
 }
 
+func TestFallbackNeverAttacksFriendlyMessages(t *testing.T) {
+	// The old fallback matched "oi" anywhere and fired insults on harmless
+	// input. Friendly and neutral messages must always get a gentle answer.
+	insults := []string{"fuder", "cala a boca", "caralho", "otário querendo", "porra"}
+	for _, msg := range []string{"oi lunar", "Oi tudo bem?", "kkkk", "bom dia", "eai", "como vai?", "lunar oi", "obrigado", "vazaabetes"} {
+		for i := 0; i < 20; i++ {
+			got := lunarFallbackReply("Vitor", msg, false, "LCSX")
+			for _, bad := range insults {
+				if strings.Contains(strings.ToLower(got), bad) {
+					t.Fatalf("fallback for %q attacked friendly input: %q", msg, got)
+				}
+			}
+		}
+	}
+	// Real aggression may still get a firm reply.
+	got := lunarFallbackReply("Vitor", "vai se fuder seu otário", false, "LCSX")
+	if !strings.Contains(got, "baixa a bola") && !strings.Contains(got, "de boa") && !strings.Contains(got, "briga") {
+		t.Fatalf("aggressive input should get a firm reply, got %q", got)
+	}
+}
+
 func TestNoDivaOrKkkSpamInPrompt(t *testing.T) {
 	prompt := buildLunarSystemPrompt("LCSX", false, nil, nil, "")
 	for _, phrase := range []string{"BAIXA A BOLA", "NÃO é estrela", "NUNCA se autopromova", "no máximo uma vez", "NUNCA termine toda mensagem com 'kkkk'", "NÃO é roteiro"} {
