@@ -1,6 +1,7 @@
 package bot
 
 import (
+	"net"
 	"strings"
 	"testing"
 	"time"
@@ -276,13 +277,20 @@ func TestReplyEchoesHistory(t *testing.T) {
 }
 
 func TestValidExternalURL(t *testing.T) {
+	publicResolver := func(host string) ([]net.IPAddr, error) {
+		return []net.IPAddr{{IP: net.ParseIP("93.184.216.34")}}, nil
+	}
+	privateResolver := func(host string) ([]net.IPAddr, error) {
+		return []net.IPAddr{{IP: net.ParseIP("127.0.0.1")}}, nil
+	}
+
 	allowed := []string{
 		"https://100milionseek.top/v1",
 		"http://api.example.com/v1",
 		"https://8.8.8.8/v1",
 	}
 	for _, raw := range allowed {
-		if _, err := validExternalURL(raw); err != nil {
+		if _, err := validExternalURLWithResolver(raw, publicResolver); err != nil {
 			t.Errorf("validExternalURL(%q) rejected: %v", raw, err)
 		}
 	}
@@ -300,9 +308,14 @@ func TestValidExternalURL(t *testing.T) {
 		"not a url",
 	}
 	for _, raw := range blocked {
-		if u, err := validExternalURL(raw); err == nil {
+		if u, err := validExternalURLWithResolver(raw, publicResolver); err == nil {
 			t.Errorf("validExternalURL(%q) accepted %v, want rejection", raw, u)
 		}
+	}
+	// A domain that resolves to a private address must be rejected too, even
+	// though the URL itself contains no IP literal.
+	if u, err := validExternalURLWithResolver("https://api.example.com/v1", privateResolver); err == nil {
+		t.Errorf("private DNS answer accepted %v, want rejection", u)
 	}
 }
 

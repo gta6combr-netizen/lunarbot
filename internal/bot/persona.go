@@ -1031,12 +1031,14 @@ func (c *Client) askLunarGemini(chatID, senderJID, senderName, body string, isDo
 			"parts": []map[string]string{{"text": antiEchoPrompt}},
 		}
 		if retry, rerr := c.callGeminiREST(payload); rerr == nil && retry != "" && !replyEchoesHistory(retry, hist) {
+			logger.Green("[Lunar Reply] provider=gemini (anti-echo retry)")
 			return retry, nil
 		}
 		// Retry still echoed or failed: use the same anti-echo instruction on
 		// the fallback provider instead of posting the stale line.
-		if c.cfg.HMSAPIKey != "" {
+		if c.cfg != nil && c.cfg.HMSAPIKey != "" {
 			if hmsReply, hmsErr := c.callHMSChat(antiEchoPrompt, hist, userMsg); hmsErr == nil && hmsReply != "" && !replyEchoesHistory(hmsReply, hist) {
+				logger.Green("[Lunar Reply] provider=hms (anti-echo retry)")
 				return hmsReply, nil
 			} else if hmsErr != nil {
 				logger.Yellow("[Lunar Persona] HMS anti-echo fallback failed: %v", hmsErr)
@@ -1045,14 +1047,16 @@ func (c *Client) askLunarGemini(chatID, senderJID, senderName, body string, isDo
 		reply, err = "", fmt.Errorf("gemini reply echoed history")
 	}
 	if err == nil && reply != "" {
+		logger.Green("[Lunar Reply] provider=gemini")
 		return reply, nil
 	}
 	// Gemini unavailable (quota/rate limit): try the OpenAI-compatible
 	// provider. The same system prompt and history are sent, so persona,
 	// tone lock and anti-echo rules stay in force.
-	if c.cfg.HMSAPIKey != "" {
+	if c.cfg != nil && c.cfg.HMSAPIKey != "" {
 		logger.Yellow("[Lunar Persona] Gemini unavailable, trying HMS fallback")
 		if hmsReply, hmsErr := c.callHMSChat(systemPrompt, hist, userMsg); hmsErr == nil && hmsReply != "" {
+			logger.Green("[Lunar Reply] provider=hms")
 			return hmsReply, nil
 		} else if hmsErr != nil {
 			logger.Yellow("[Lunar Persona] HMS fallback failed: %v", hmsErr)
@@ -1062,6 +1066,7 @@ func (c *Client) askLunarGemini(chatID, senderJID, senderName, body string, isDo
 	// inventing or going silent.
 	if len(rawSearchFacts) > 0 {
 		logger.Yellow("[Lunar Search] Gemini unavailable, replying from search snippets")
+		logger.Green("[Lunar Reply] provider=search")
 		return searchFallbackReply(rawSearchFacts), nil
 	}
 	if err == nil {
@@ -1096,7 +1101,7 @@ func searchFallbackReply(facts []string) string {
 }
 
 func (c *Client) AskGeminiWithMedia(prompt string, media []byte, mime string) (string, error) {
-	if c.cfg.GeminiAPIKey == "" {
+	if c.cfg == nil || c.cfg.GeminiAPIKey == "" {
 		return "", fmt.Errorf("GEMINI_API_KEY não configurada")
 	}
 	parts := []map[string]any{{"text": prompt}}
@@ -1120,9 +1125,27 @@ func (c *Client) AskGeminiWithMedia(prompt string, media []byte, mime string) (s
 	return c.callGeminiREST(payload)
 }
 
+// nonPublicIP reports whether an address must be rejected before a request.
+// Covers loopback, private, unspecified, link-local, multicast and other
+// reserved ranges so a resolved hostname cannot reach internal services.
+func nonPublicIP(ip net.IP) bool {
+	return ip.IsLoopback() || ip.IsPrivate() || ip.IsUnspecified() ||
+		ip.IsLinkLocalUnicast() || ip.IsLinkLocalMulticast() ||
+		ip.IsMulticast() || ip.IsInterfaceLocalMulticast()
+}
+
 // validExternalURL allows only http/https to a public host. Localhost,
-// loopback, private and reserved addresses are rejected before any request.
+// loopback, private and reserved addresses are rejected before any request,
+// including when the host is a domain that resolves to a non-public IP.
 func validExternalURL(raw string) (*url.URL, error) {
+	return validExternalURLWithResolver(raw, func(host string) ([]net.IPAddr, error) {
+		return net.DefaultResolver.LookupIPAddr(context.Background(), host)
+	})
+}
+
+// validExternalURLWithResolver is the testable core of validExternalURL. The
+// resolver is injected so tests can simulate DNS answers without real lookups.
+func validExternalURLWithResolver(raw string, lookup func(host string) ([]net.IPAddr, error)) (*url.URL, error) {
 	u, err := url.Parse(strings.TrimSpace(raw))
 	if err != nil {
 		return nil, fmt.Errorf("invalid URL: %w", err)
@@ -1139,8 +1162,21 @@ func validExternalURL(raw string) (*url.URL, error) {
 		return nil, fmt.Errorf("local host not allowed: %s", host)
 	}
 	if ip := net.ParseIP(host); ip != nil {
-		if ip.IsLoopback() || ip.IsPrivate() || ip.IsUnspecified() || ip.IsLinkLocalUnicast() || ip.IsLinkLocalMulticast() || ip.IsMulticast() {
+		if nonPublicIP(ip) {
 			return nil, fmt.Errorf("non-public address not allowed: %s", host)
+		}
+		return u, nil
+	}
+	addrs, err := lookup(host)
+	if err != nil {
+		return nil, fmt.Errorf("resolve host %s: %w", host, err)
+	}
+	if len(addrs) == 0 {
+		return nil, fmt.Errorf("host %s has no addresses", host)
+	}
+	for _, addr := range addrs {
+		if nonPublicIP(addr.IP) {
+			return nil, fmt.Errorf("host %s resolves to non-public address %s", host, addr.IP)
 		}
 	}
 	return u, nil
@@ -1236,6 +1272,7 @@ func (c *Client) callGeminiREST(payload map[string]any) (string, error) {
 		}
 		if plainText, plainErr := c.callGeminiModels(plain); plainErr == nil && plainText != "" {
 			logger.Yellow("[Lunar Search] grounding unavailable, replied without it")
+			logger.Green("[Lunar Reply] provider=gemini (no grounding)")
 			return plainText, nil
 		}
 	}
