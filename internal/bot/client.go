@@ -167,6 +167,35 @@ func (c *Client) Raw() *whatsmeow.Client {
 	return c.wa
 }
 
+// IsGroupAdmin reports whether the bot has admin rights in the given group.
+func (c *Client) IsGroupAdmin(chat types.JID) bool {
+	if chat.Server != types.GroupServer {
+		return false
+	}
+	info, err := c.GetGroupInfo(context.Background(), chat)
+	if err != nil || info == nil {
+		return false
+	}
+	for _, p := range info.Participants {
+		if !(p.IsAdmin || p.IsSuperAdmin) {
+			continue
+		}
+		if c.wa.Store.ID != nil && p.JID.User == c.wa.Store.ID.User {
+			return true
+		}
+		if !c.wa.Store.LID.IsEmpty() && (p.JID.User == c.wa.Store.LID.User || p.LID.User == c.wa.Store.LID.User) {
+			return true
+		}
+	}
+	return false
+}
+
+// RemoveGroupParticipant removes a member from a group when the bot is admin.
+func (c *Client) RemoveGroupParticipant(chat, user types.JID) error {
+	_, err := c.wa.UpdateGroupParticipants(context.Background(), chat, []types.JID{user}, whatsmeow.ParticipantChangeRemove)
+	return err
+}
+
 func (c *Client) Restart() {
 	if c.restartFn != nil {
 		c.restartFn()

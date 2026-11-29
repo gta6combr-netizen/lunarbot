@@ -16,6 +16,7 @@ import (
 	"nyxbot-go/internal/commands"
 	"nyxbot-go/internal/config"
 	"nyxbot-go/internal/db"
+	"nyxbot-go/internal/guildapi"
 	"nyxbot-go/internal/logger"
 
 	"go.mau.fi/whatsmeow/types"
@@ -150,7 +151,28 @@ func main() {
 		_, _ = w.Write(qr)
 	})
 
-	srv := &http.Server{Addr: "0.0.0.0:" + port, Handler: mux}
+	// Guild website bridge: warn/unwarn/list/say, behind GUILD_API_KEY.
+	guildAPI, err := guildapi.New(
+		database, client, cfg.GuildAPIKey,
+		os.Getenv("GUILD_ORIGIN"),
+		os.Getenv("GUILD_WEBHOOK_URL"),
+		os.Getenv("GUILD_WEBHOOK_KEY"),
+	)
+	if err != nil {
+		logger.Red("Erro ao configurar Guild API: %v", err)
+		os.Exit(1)
+	}
+	mux.Handle("/api/guild/", guildAPI.Handler())
+	logger.Green("🔗 Guild API disponível em /api/guild/ (auth=%t)", cfg.GuildAPIKey != "")
+
+	srv := &http.Server{
+		Addr:              "0.0.0.0:" + port,
+		Handler:           mux,
+		ReadHeaderTimeout: 10 * time.Second,
+		ReadTimeout:       20 * time.Second,
+		WriteTimeout:      20 * time.Second,
+		IdleTimeout:       60 * time.Second,
+	}
 	go func() {
 		logger.Green("✅ Servidor HTTP rodando na porta %s", port)
 		if err := srv.ListenAndServe(); err != nil && err != http.ErrServerClosed {

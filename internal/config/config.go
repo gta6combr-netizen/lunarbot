@@ -30,6 +30,7 @@ type Config struct {
 	Author             string       `json:"author"`
 	CooldownPadrao     int          `json:"cooldownPadrao"`
 	TempCleanupMinutes int          `json:"tempCleanupMinutes"`
+	GuildAPIKey        string       `json:"guildApiKey"`
 	GeminiAPIKey       string       `json:"geminiApiKey"`
 	HMSAPIKey          string       `json:"hmsApiKey"`
 	HMSBaseURL         string       `json:"hmsBaseUrl"`
@@ -85,6 +86,9 @@ func Load(rootDir string) (*Config, error) {
 	}
 	if v := os.Getenv("OWNER_NAME"); v != "" {
 		cfg.NomeDoDono = v
+	}
+	if v := os.Getenv("GUILD_API_KEY"); v != "" {
+		cfg.GuildAPIKey = v
 	}
 	if v := os.Getenv("API_GEMINI"); v != "" {
 		cfg.GeminiAPIKey = v
