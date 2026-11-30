@@ -18,10 +18,87 @@ import (
 type ytMeta struct {
 	Title       string
 	Author      string
+	Published   string
 	Duration    string
 	Views       string
 	Description string
 	ThumbURL    string
+}
+
+// playGreeting is the time-of-day header of the .play info card.
+func playGreeting(now time.Time) string {
+	switch h := now.Hour(); {
+	case h >= 5 && h < 12:
+		return "𝐁𝐎𝐌 𝐃𝐈𝐀"
+	case h >= 12 && h < 18:
+		return "𝐁𝐎𝐀 𝐓𝐀𝐑𝐃𝐄"
+	default:
+		return "𝐁𝐎𝐀 𝐍𝐎𝐈𝐓𝐄"
+	}
+}
+
+// humanAge turns a YouTube publish date (YYYY-MM-DD...) into the short pt-BR
+// relative form the .play card shows, e.g. "há 1 ano".
+func humanAge(published string, now time.Time) string {
+	if len(published) < 10 {
+		return ""
+	}
+	d, err := time.Parse("2006-01-02", published[:10])
+	if err != nil {
+		return ""
+	}
+	days := int(now.Sub(d).Hours() / 24)
+	switch {
+	case days <= 0:
+		return "hoje"
+	case days == 1:
+		return "há 1 dia"
+	case days < 7:
+		return fmt.Sprintf("há %d dias", days)
+	case days < 30:
+		if w := days / 7; w == 1 {
+			return "há 1 semana"
+		} else {
+			return fmt.Sprintf("há %d semanas", w)
+		}
+	case days < 365:
+		if m := days / 30; m == 1 {
+			return "há 1 mês"
+		} else {
+			return fmt.Sprintf("há %d meses", m)
+		}
+	default:
+		if y := days / 365; y == 1 {
+			return "há 1 ano"
+		} else {
+			return fmt.Sprintf("há %d anos", y)
+		}
+	}
+}
+
+// playInfoCard renders the .play info block: greeting header, requester line,
+// then one row per metadata field.
+func playInfoCard(greeting, requester string, meta ytMeta) string {
+	var b strings.Builder
+	fmt.Fprintf(&b, "⸺͟͞ꪶ⤷ ゛%sˎˊ˗\n", greeting)
+	if requester != "" {
+		fmt.Fprintf(&b, "↳ 『 @%s 』 - ♪\n", requester)
+	}
+	b.WriteString("\n⸺͟͞ꪶ𝚒𝚗𝚏𝚘𝚛𝚖𝚊çõ𝚎𝚜᭄ 🎁 ↴\n\n")
+	fmt.Fprintf(&b, "⋮ ⌗ ┆🎯 Título › %s\n", meta.Title)
+	if meta.Published != "" {
+		fmt.Fprintf(&b, "⋮ ⌗ ┆📅 Postado › %s\n", meta.Published)
+	}
+	if meta.Duration != "" {
+		fmt.Fprintf(&b, "⋮ ⌗ ┆⏱️ Duração › %s\n", meta.Duration)
+	}
+	if meta.Views != "" {
+		fmt.Fprintf(&b, "⋮ ⌗ ┆🧩 Views › %s visualizações\n", meta.Views)
+	}
+	if meta.Description != "" {
+		fmt.Fprintf(&b, "⋮ ⌗ ┆📝 Descrição › %s\n", meta.Description)
+	}
+	return strings.TrimRight(b.String(), "\n")
 }
 
 // playNoticeDelay is how long .play waits for the audio before posting a
@@ -81,6 +158,11 @@ func fetchYouTubeMeta(videoID string) ytMeta {
 			ViewCount        string `json:"viewCount"`
 			ShortDescription string `json:"shortDescription"`
 		} `json:"videoDetails"`
+		Microformat struct {
+			PlayerMicroformatRenderer struct {
+				PublishDate string `json:"publishDate"`
+			} `json:"playerMicroformatRenderer"`
+		} `json:"microformat"`
 	}
 	if httpPostJSON("https://www.youtube.com/youtubei/v1/player", ytBody, nil, &pr) == nil {
 		if meta.Title == "" {
@@ -90,7 +172,11 @@ func fetchYouTubeMeta(videoID string) ytMeta {
 			meta.Author = pr.VideoDetails.Author
 		}
 		if pr.VideoDetails.ShortDescription != "" {
-			meta.Description = pr.VideoDetails.ShortDescription
+			// The card is one line per field, so collapse any line breaks.
+			meta.Description = strings.Join(strings.Fields(pr.VideoDetails.ShortDescription), " ")
+		}
+		if pd := pr.Microformat.PlayerMicroformatRenderer.PublishDate; pd != "" {
+			meta.Published = humanAge(pd, time.Now())
 		}
 		if sec, err := strconv.Atoi(pr.VideoDetails.LengthSeconds); err == nil && sec > 0 {
 			meta.Duration = fmt.Sprintf("%d:%02d", sec/60, sec%60)
@@ -229,26 +315,11 @@ func registerDownloads(r *Registry) {
 
 			// Info card first, so something appears immediately.
 			if mr := <-metaCh; vid != "" {
-				ytURL := "https://youtu.be/" + vid
-				var capSB strings.Builder
-				capSB.WriteString(fmt.Sprintf("🎵 *%s*\n", mr.meta.Title))
-				if mr.meta.Duration != "" {
-					capSB.WriteString(fmt.Sprintf("⏱️ *Duração:* %s\n", mr.meta.Duration))
-				}
-				if mr.meta.Author != "" {
-					capSB.WriteString(fmt.Sprintf("👤 *Canal:* %s\n", mr.meta.Author))
-				}
-				if mr.meta.Views != "" {
-					capSB.WriteString(fmt.Sprintf("👁️ *Views:* %s visualizações\n", mr.meta.Views))
-				}
-				capSB.WriteString(fmt.Sprintf("🔗 %s\n", ytURL))
-				if mr.meta.Description != "" {
-					capSB.WriteString(fmt.Sprintf("\n📝 *Descrição:*\n%s\n", mr.meta.Description))
-				}
+				card := playInfoCard(playGreeting(time.Now()), ctx.PushName, mr.meta)
 				if len(mr.thumb) > 0 {
-					_ = ctx.SendImage(mr.thumb, capSB.String())
+					_ = ctx.SendImage(mr.thumb, card)
 				} else {
-					_ = ctx.Reply(capSB.String())
+					_ = ctx.Reply(card)
 				}
 			}
 
