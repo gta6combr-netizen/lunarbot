@@ -9,8 +9,6 @@ import (
 	"math/big"
 	"net"
 	"net/url"
-	"os"
-	"path/filepath"
 	"strconv"
 	"strings"
 	"time"
@@ -33,6 +31,68 @@ func randInt(min, max int) int {
 		return min
 	}
 	return min + int(n.Int64())
+}
+
+// renderMenuText builds the full command menu in the boxed text style. When
+// filterCat is set, only that category is rendered.
+func renderMenuText(ctx *Context, filterCat string) string {
+	catOrder := []string{
+		"jogos", "resenha", "rpg", "midias", "downloads", "cmds-aleatorios",
+		"utilidades", "ia", "admin", "dono", "extras", "estudo",
+		"financas", "saude", "trabalho", "infos", "adulto",
+	}
+	catMeta := map[string]struct {
+		icon  string
+		label string
+	}{
+		"jogos":           {"🎮", "JOGOS"},
+		"resenha":         {"🎉", "RESENHA E INTERAÇÕES"},
+		"rpg":             {"🐴", "CAVALOS E GALOS"},
+		"midias":          {"🎨", "FIGURINHAS E MÍDIA"},
+		"downloads":       {"📥", "DOWNLOADS"},
+		"cmds-aleatorios": {"🖼️", "IMAGENS ALEATÓRIAS"},
+		"utilidades":      {"🧰", "UTILIDADES"},
+		"ia":              {"🤖", "IA"},
+		"admin":           {"🛡️", "GRUPO E PROTEÇÃO"},
+		"dono":            {"👑", "DONO"},
+		"extras":          {"📚", "EXTRAS"},
+		"estudo":          {"🎓", "ESTUDO"},
+		"financas":        {"💹", "FINANÇAS"},
+		"saude":           {"🏥", "SAÚDE"},
+		"trabalho":        {"💼", "TRABALHO"},
+		"infos":           {"ℹ️", "INFORMAÇÕES"},
+		"adulto":          {"🔞", "ADULTO (+18)"},
+	}
+
+	u := ctx.DB.GetUser(ctx.Sender.String())
+	var sb strings.Builder
+	sb.WriteString(fmt.Sprintf("━━━〔 %s 〕━━━⬣\n", strings.ToUpper(ctx.Config.NomeDoBot)))
+	sb.WriteString(fmt.Sprintf("┃ 👤 Usuário: %s\n", ctx.PushName))
+	sb.WriteString(fmt.Sprintf("┃ ⭐ Nível: %d | %s %s: %d\n", u.Level, ctx.Config.Moeda.Simbolo, ctx.Config.Moeda.Nome, u.Coins))
+	sb.WriteString(fmt.Sprintf("┃ 🔣 Prefixo: %s | 🧩 Comandos: %d\n", ctx.Prefix, len(ctx.Registry.AllUnique())))
+	sb.WriteString("╰━━━━━━━━━━━━━━━⬣")
+
+	for _, cat := range catOrder {
+		if filterCat != "" && cat != filterCat {
+			continue
+		}
+		if cat == "dono" && !ctx.IsDono {
+			continue
+		}
+		cmds := ctx.Registry.ListByCategory(cat)
+		if len(cmds) == 0 {
+			continue
+		}
+		meta := catMeta[cat]
+		sb.WriteString(fmt.Sprintf("\n\n┏[ %s %s ]━━━━⟫\n", meta.icon, meta.label))
+		for _, c := range cmds {
+			sb.WriteString("┣⟫ " + ctx.Prefix + c.Name + "\n")
+		}
+		sb.WriteString("┗━━━━━━━━━━━━⟫")
+	}
+
+	sb.WriteString(fmt.Sprintf("\n\n💡 Use *%smenu <categoria>* para filtrar.\n🔎 *%smenu <comando>* explica um comando.", ctx.Prefix, ctx.Prefix))
+	return sb.String()
 }
 
 func registerUtilidades(r *Registry) {
@@ -71,7 +131,6 @@ func registerUtilidades(r *Registry) {
 		Description: "Exibe o menu de comandos do bot",
 		Execute: func(ctx *Context) error {
 			ctx.React("🌙")
-			u := ctx.DB.GetUser(ctx.Sender.String())
 
 			catOrder := []string{
 				"midias", "resenha", "jogos", "downloads",
@@ -99,13 +158,6 @@ func registerUtilidades(r *Registry) {
 				"dono":            {"👑", "DONO"},
 			}
 
-			var sb strings.Builder
-			sb.WriteString(fmt.Sprintf("╭───「 🌙 *%s* 」\n", strings.ToUpper(ctx.Config.NomeDoBot)))
-			sb.WriteString(fmt.Sprintf("│ 👤 *Usuário:* %s\n", ctx.PushName))
-			sb.WriteString(fmt.Sprintf("│ ⭐ *Nível:* %d | *%s:* %d %s\n", u.Level, ctx.Config.Moeda.Nome, u.Coins, ctx.Config.Moeda.Simbolo))
-			sb.WriteString(fmt.Sprintf("│ 🔑 *Prefixo:* %s | *Comandos:* %d\n", ctx.Prefix, len(ctx.Registry.AllUnique())))
-			sb.WriteString("╰────────────────────────\n")
-
 			filter := strings.ToLower(strings.TrimSpace(ctx.Q))
 			if filter != "" {
 				matched := false
@@ -119,15 +171,7 @@ func registerUtilidades(r *Registry) {
 						continue
 					}
 					matched = true
-					var catSB strings.Builder
-					catSB.WriteString(fmt.Sprintf("╭🌙─━⛩─━❄━─⛩━─🌙╮\n\n    『 *%s* 』\n\n╰🌙─━⛩─━❄━─⛩━─🌙╯\n", strings.ToUpper(ctx.Config.NomeDoBot)))
-					catSB.WriteString(fmt.Sprintf("        ❱❱ %s *%s* (%d) ❰❰\n", meta.icon, meta.label, len(cmds)))
-					catSB.WriteString("╭🌙━─━─━─🌙─━─━─━─🌙╮\n│❄╭─⛩༺ʟᴜɴᴀʀ༻⛩─╮\n")
-					for _, c := range cmds {
-						catSB.WriteString(fmt.Sprintf("│❄│ %s%s\n", ctx.Prefix, c.Name))
-					}
-					catSB.WriteString("│❄╰─⛩༺ʟᴜɴᴀʀ༻⛩─╯\n╰🌙━─━─━─🌙─━─━─━─🌙╯")
-					return ctx.Reply(catSB.String())
+					return ctx.Reply(renderMenuText(ctx, cat))
 				}
 				if !matched {
 					if cmd := ctx.Registry.Get(strings.TrimPrefix(filter, ctx.Prefix)); cmd != nil {
@@ -160,89 +204,7 @@ func registerUtilidades(r *Registry) {
 				return nil
 			}
 
-			// Menu principal com botão interativo (lista clicável estilo Hiyuki)
-			cardBody := fmt.Sprintf(
-				"╭🌙─━⛩─━❄━─⛩━─🌙╮\n\n    『 *%s* 』\n\n╰🌙─━⛩─━❄━─⛩━─🌙╯\n"+
-					"╭🌙━─━─━─🌙─━─━─━─🌙╮\n"+
-					"│❄╭─⛩༺ʟᴜɴᴀʀ༻⛩─╮\n"+
-					"│❄│ *Bot:* %s\n"+
-					"│❄│ *User:* %s\n"+
-					"│❄│ *Nível:* %d | *%s:* %d %s\n"+
-					"│❄│ *Prefixo:* %s | *Cmds:* %d\n"+
-					"│❄╰─⛩༺ʟᴜɴᴀʀ༻⛩─╯\n"+
-					"╰🌙━─━─━─🌙─━─━─━─🌙╯",
-				strings.ToUpper(ctx.Config.NomeDoBot),
-				ctx.Config.NomeDoBot,
-				ctx.PushName,
-				u.Level, ctx.Config.Moeda.Nome, u.Coins, ctx.Config.Moeda.Simbolo,
-				ctx.Prefix, len(ctx.Registry.AllUnique()),
-			)
-
-			rows := make([]MenuListRow, 0, len(catOrder))
-			for _, cat := range catOrder {
-				if cat == "dono" && !ctx.IsDono {
-					continue
-				}
-				cmds := ctx.Registry.ListByCategory(cat)
-				if len(cmds) == 0 {
-					continue
-				}
-				meta := catMeta[cat]
-				rows = append(rows, MenuListRow{
-					Header:      "MENU " + strings.ToUpper(cat),
-					Title:       fmt.Sprintf("%s %s", meta.icon, meta.label),
-					Description: fmt.Sprintf("%d comandos disponíveis", len(cmds)),
-					ID:          fmt.Sprintf("%smenu %s", ctx.Prefix, cat),
-				})
-				if len(rows) >= 10 {
-					break
-				}
-			}
-
-			bgBytes, _ := os.ReadFile(filepath.Join(ctx.Config.RootDir, "assets", "menu-bg.jpeg"))
-			if err := ctx.Bot.SendInteractiveListMenu(
-				ctx.From,
-				bgBytes,
-				"🌙✨ _Clique no botão abaixo para abrir os menus._ ✨🌙",
-				cardBody,
-				"© "+ctx.Config.NomeDoBot,
-				"🌙 𝐌𝐄𝐍𝐔 ❆ 𝐋𝐈𝐒𝐓𝐀 🌙",
-				"Escolha uma opção",
-				rows,
-				ctx.Event,
-			); err == nil {
-				return nil
-			}
-
-			// Fallback se interactiveMessage falhar
-			for _, cat := range catOrder {
-				if cat == "dono" && !ctx.IsDono {
-					continue
-				}
-				cmds := ctx.Registry.ListByCategory(cat)
-				if len(cmds) == 0 {
-					continue
-				}
-				meta := catMeta[cat]
-				sb.WriteString(fmt.Sprintf("\n╭───「 %s *%s* (%d) 」\n", meta.icon, meta.label, len(cmds)))
-				for i := 0; i < len(cmds); i += 3 {
-					end := i + 3
-					if end > len(cmds) {
-						end = len(cmds)
-					}
-					var row []string
-					for _, c := range cmds[i:end] {
-						row = append(row, ctx.Prefix+c.Name)
-					}
-					sb.WriteString("│ ▸ " + strings.Join(row, "  •  ") + "\n")
-				}
-				sb.WriteString("╰────────────────────────\n")
-			}
-
-			if len(bgBytes) > 0 {
-				return ctx.SendImage(bgBytes, sb.String())
-			}
-			return ctx.Reply(sb.String())
+			return ctx.Reply(renderMenuText(ctx, ""))
 		},
 	})
 
