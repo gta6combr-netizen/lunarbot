@@ -389,21 +389,36 @@ func XPForLevel(level int64, base int64, mult float64) int64 {
 	if level <= 1 {
 		return base
 	}
-	return int64(math.Round(float64(base) * math.Pow(mult, float64(level-1))))
+	if base <= 0 {
+		return 0
+	}
+	// The curve is exponential: at high levels base*mult^(level-1) overflows
+	// float64 to +Inf and int64(...) wraps to a negative value. A negative
+	// requirement would make the level-up loop in AddExp run forever, so clamp
+	// to the largest representable value instead.
+	v := float64(base) * math.Pow(mult, float64(level-1))
+	if math.IsInf(v, 0) || math.IsNaN(v) || v >= float64(math.MaxInt64) {
+		return math.MaxInt64
+	}
+	if r := int64(math.Round(v)); r > 0 {
+		return r
+	}
+	return 1
 }
 
 func (d *DB) AddXP(jid string, amount int64, base int64, mult float64) (leveled bool, newLevel int64) {
 	u := d.GetUser(jid)
 	u.XP += amount
-	for {
+	// Bounded loop: a bad config (base<=0, mult<=1) or an overflowed
+	// requirement must never spin a worker forever.
+	for i := 0; i < 1000; i++ {
 		need := XPForLevel(u.Level, base, mult)
-		if u.XP >= need {
-			u.XP -= need
-			u.Level++
-			leveled = true
-		} else {
+		if need <= 0 || u.XP < need {
 			break
 		}
+		u.XP -= need
+		u.Level++
+		leveled = true
 	}
 	_ = d.SaveUser(u)
 	return leveled, u.Level

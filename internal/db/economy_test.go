@@ -1,6 +1,9 @@
 package db
 
-import "testing"
+import (
+	"testing"
+	"time"
+)
 
 func TestScopedEconomyIsolation(t *testing.T) {
 	dir := t.TempDir()
@@ -89,5 +92,48 @@ func TestSetScopedLevel(t *testing.T) {
 	d.SetScopedLevel(scope, jid, 0)
 	if got := d.GetScopedUser(scope, jid).Level; got != 1 {
 		t.Fatalf("level = %d, want clamp to 1", got)
+	}
+}
+
+// A high forced level must not make the level-up loop hang: XPForLevel used to
+// overflow int64 into a negative requirement, so AddScopedXP never terminated.
+func TestHighLevelDoesNotHang(t *testing.T) {
+	dir := t.TempDir()
+	d, err := Open(dir)
+	if err != nil {
+		t.Fatalf("Open failed: %v", err)
+	}
+	defer d.Close()
+
+	jid := "5522988887777@s.whatsapp.net"
+	scope := "120363000000000001@g.us"
+
+	d.SetScopedLevel(scope, jid, 500)
+	done := make(chan struct{})
+	go func() {
+		d.AddScopedXP(scope, jid, 10, 100, 1.35)
+		close(done)
+	}()
+	select {
+	case <-done:
+	case <-time.After(2 * time.Second):
+		t.Fatal("AddScopedXP travou em nível alto")
+	}
+
+	// Even an astronomically forced level must terminate.
+	d.SetScopedLevel(scope, jid, 50000000000)
+	done2 := make(chan struct{})
+	go func() {
+		d.AddScopedXP(scope, jid, 10, 100, 1.35)
+		close(done2)
+	}()
+	select {
+	case <-done2:
+	case <-time.After(2 * time.Second):
+		t.Fatal("AddScopedXP travou em nível 5e10")
+	}
+
+	if need := XPForLevel(50000000000, 100, 1.35); need <= 0 {
+		t.Fatalf("XPForLevel estourou: %d", need)
 	}
 }

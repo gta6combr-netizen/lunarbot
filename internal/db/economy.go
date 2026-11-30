@@ -117,15 +117,16 @@ func (d *DB) SpendScopedCoins(scope, jid string, amount int64) (int64, bool) {
 func (d *DB) AddScopedXP(scope, jid string, amount int64, base int64, mult float64) (leveled bool, newLevel int64) {
 	u := d.GetScopedUser(scope, jid)
 	u.XP += amount
-	for {
+	// Bounded loop: a bad config (base<=0, mult<=1) or an overflowed
+	// requirement must never spin a worker forever.
+	for i := 0; i < 1000; i++ {
 		need := XPForLevel(u.Level, base, mult)
-		if u.XP >= need {
-			u.XP -= need
-			u.Level++
-			leveled = true
-		} else {
+		if need <= 0 || u.XP < need {
 			break
 		}
+		u.XP -= need
+		u.Level++
+		leveled = true
 	}
 	_ = d.SaveScopedUser(scope, u)
 	return leveled, u.Level

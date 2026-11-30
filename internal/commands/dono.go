@@ -315,11 +315,11 @@ func registerDono(r *Registry) {
 		Description: "Dá LunarCoins pra você ou pra alguém marcado (.darmoeda 1000 [@alguém])",
 		NoCooldown:  true,
 		Execute: func(ctx *Context) error {
-			amount, ok := parseGiveAmount(ctx)
+			amount, idx, ok := parseGiveAmount(ctx)
 			if !ok || amount <= 0 || amount > 1_000_000_000 {
 				return ctx.Reply("❗ Use `.darmoeda <quantia> [@alguém]` — sem marcar, cai em você.")
 			}
-			target := resolveGiveTarget(ctx)
+			target := resolveGiveTarget(ctx, idx)
 			bal := ctx.DB.AddScopedCoins(ctx.ScopeID, target.String(), amount)
 			nome, sim := ctx.Config.Moeda.Nome, ctx.Config.Moeda.Simbolo
 			if target.User == ctx.PermSender.User {
@@ -336,11 +336,11 @@ func registerDono(r *Registry) {
 		Description: "Define o nível de alguém ou o seu (.darnivel 50 [@alguém])",
 		NoCooldown:  true,
 		Execute: func(ctx *Context) error {
-			lvl, ok := parseGiveAmount(ctx)
-			if !ok || lvl < 1 || lvl > 10000 {
-				return ctx.Reply("❗ Use `.darnivel <nível> [@alguém]` — de 1 a 10000.")
+			lvl, idx, ok := parseGiveAmount(ctx)
+			if !ok || lvl < 1 || lvl > 50000000000 {
+				return ctx.Reply("❗ Use `.darnivel <nível> [@alguém]` — de 1 a 50000000000.")
 			}
-			target := resolveGiveTarget(ctx)
+			target := resolveGiveTarget(ctx, idx)
 			ctx.DB.SetScopedLevel(ctx.ScopeID, target.String(), lvl)
 			if target.User == ctx.PermSender.User {
 				return ctx.Reply(fmt.Sprintf("⬆️ Você agora é *nível %d*.", lvl))
@@ -354,7 +354,9 @@ func registerDono(r *Registry) {
 
 // resolveGiveTarget picks who receives an owner-granted value: the first
 // mention, the quoted message author, an explicit phone number, or the sender.
-func resolveGiveTarget(ctx *Context) types.JID {
+// skipIdx is the Args slot already consumed as the value, so a bare numeric
+// value is never mistaken for a phone JID.
+func resolveGiveTarget(ctx *Context, skipIdx int) types.JID {
 	if ci := getContextInfo(ctx.Message); ci != nil {
 		if len(ci.MentionedJID) > 0 {
 			if j, err := types.ParseJID(ci.MentionedJID[0]); err == nil {
@@ -367,10 +369,11 @@ func resolveGiveTarget(ctx *Context) types.JID {
 			}
 		}
 	}
-	for _, tok := range ctx.Args {
-		// Phone numbers are long, granted amounts are short. Keeping the two
-		// apart stops ".darmoeda 1000 5511999999999" from reading the amount
-		// as the recipient.
+	for i, tok := range ctx.Args {
+		if i == skipIdx {
+			continue
+		}
+		// Phone numbers are long; granted values are consumed above via skipIdx.
 		if d := cleanDigits(tok); len(d) >= 10 {
 			return types.NewJID(d, types.DefaultUserServer)
 		}
@@ -378,20 +381,34 @@ func resolveGiveTarget(ctx *Context) types.JID {
 	return ctx.PermSender
 }
 
-// parseGiveAmount returns the first short numeric token of the command.
-func parseGiveAmount(ctx *Context) (int64, bool) {
-	for _, tok := range ctx.Args {
+// parseGiveAmount returns the first numeric token, its index in Args (so the
+// target resolver can skip it), and whether one was found. Values may be
+// integer literals with thousands separators up to 15 digits.
+func parseGiveAmount(ctx *Context) (int64, int, bool) {
+	for i, tok := range ctx.Args {
 		tok = strings.TrimSpace(tok)
 		if tok == "" || strings.HasPrefix(tok, "@") {
 			continue
 		}
 		tok = strings.ReplaceAll(tok, ".", "") // 1.000 -> 1000
-		if len(tok) >= 10 {
+		if len(tok) > 15 || !allDigits(tok) {
 			continue
 		}
 		if v, err := strconv.ParseInt(tok, 10, 64); err == nil {
-			return v, true
+			return v, i, true
 		}
 	}
-	return 0, false
+	return 0, -1, false
+}
+
+func allDigits(s string) bool {
+	if s == "" {
+		return false
+	}
+	for _, r := range s {
+		if r < '0' || r > '9' {
+			return false
+		}
+	}
+	return true
 }
