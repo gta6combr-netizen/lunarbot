@@ -2,6 +2,8 @@ package commands
 
 import (
 	"errors"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -79,6 +81,7 @@ type menuFakeBot struct {
 	BotAPI
 	sentText string
 	sections []MenuListSection
+	banner   []byte
 	err      error
 }
 
@@ -89,10 +92,11 @@ func (f *menuFakeBot) ReplyText(_ *events.Message, text string) error {
 	return nil
 }
 
-func (f *menuFakeBot) SendInteractiveListMenu(_ types.JID, _, _, _ string, sections []MenuListSection, _ *events.Message) error {
+func (f *menuFakeBot) SendInteractiveListMenu(_ types.JID, imgData []byte, _, _, _ string, sections []MenuListSection, _ *events.Message) error {
 	if f.err != nil {
 		return f.err
 	}
+	f.banner = imgData
 	f.sections = sections
 	return nil
 }
@@ -205,11 +209,25 @@ func TestMenuCommandSendsInteractiveList(t *testing.T) {
 		t.Fatal("menu precisa de NoCooldown para a navegação por botão")
 	}
 
+	// Banner do bot (assets/menu-bg.jpeg) deve ir como header do card.
+	root := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(root, "assets"), 0o755); err != nil {
+		t.Fatalf("mkdir assets: %v", err)
+	}
+	banner := []byte("fake-banner-bytes")
+	if err := os.WriteFile(filepath.Join(root, "assets", "menu-bg.jpeg"), banner, 0o644); err != nil {
+		t.Fatalf("write banner: %v", err)
+	}
+	ctx.Config.RootDir = root
+
 	if err := cmd.Execute(ctx); err != nil {
 		t.Fatalf("menu: %v", err)
 	}
 	if len(fake.sections) == 0 {
 		t.Fatal("menu sem filtro deveria mandar lista interativa")
+	}
+	if string(fake.banner) != string(banner) {
+		t.Fatalf("banner não foi passado no card: %q", fake.banner)
 	}
 	if fake.sentText != "" {
 		t.Fatal("menu não deve mandar texto quando a lista interativa funciona")
@@ -218,11 +236,15 @@ func TestMenuCommandSendsInteractiveList(t *testing.T) {
 	// Nível 2: clique em um grupo.
 	ctx.Q = "g:diversao"
 	fake.sections = nil
+	fake.banner = nil
 	if err := cmd.Execute(ctx); err != nil {
 		t.Fatalf("menu g:diversao: %v", err)
 	}
 	if len(fake.sections) == 0 {
 		t.Fatal("navegação de grupo deveria mandar lista de categorias")
+	}
+	if string(fake.banner) != string(banner) {
+		t.Fatalf("banner ausente na navegação de categoria: %q", fake.banner)
 	}
 }
 

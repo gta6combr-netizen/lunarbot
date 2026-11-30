@@ -9,6 +9,8 @@ import (
 	"math/big"
 	"net"
 	"net/url"
+	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"time"
@@ -107,6 +109,19 @@ func matchMenuCategory(ctx *Context, filter string) string {
 		}
 	}
 	return ""
+}
+
+// menuBannerBytes reads the bot's banner image used as the header of the
+// interactive menu card. Missing file just means a headerless card.
+func menuBannerBytes(ctx *Context) []byte {
+	if ctx.Config == nil {
+		return nil
+	}
+	b, err := os.ReadFile(filepath.Join(ctx.Config.RootDir, "assets", "menu-bg.jpeg"))
+	if err != nil {
+		return nil
+	}
+	return b
 }
 
 // buildMenuGroupRows builds level 1 of the interactive menu: one row per group.
@@ -231,10 +246,11 @@ func registerUtilidades(r *Registry) {
 
 			filter := strings.ToLower(strings.TrimSpace(ctx.Q))
 
-			// Sem filtro: card com botão que abre o menu por categoria.
+			// Sem filtro: card com banner + botão que abre o menu por categoria.
 			if filter == "" {
 				if sections := buildMenuGroupRows(ctx); len(sections) > 0 {
 					err := ctx.SendInteractiveListMenu(
+						menuBannerBytes(ctx),
 						fmt.Sprintf("🌙 *Menu %s*\nEscolha um grupo pra ver as categorias.", ctx.Config.NomeDoBot),
 						"Use "+ctx.Prefix+"menu <categoria> ou toque no botão.",
 						"📋 Abrir menu",
@@ -251,6 +267,7 @@ func registerUtilidades(r *Registry) {
 			if key, ok := strings.CutPrefix(filter, "g:"); ok {
 				if sections, found := buildMenuCatRows(ctx, key); found {
 					if err := ctx.SendInteractiveListMenu(
+						menuBannerBytes(ctx),
 						"📂 Escolha a categoria:",
 						"Use "+ctx.Prefix+"menu pra voltar ao início.",
 						"📂 Abrir categorias",

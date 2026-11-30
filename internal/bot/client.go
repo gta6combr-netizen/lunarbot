@@ -546,7 +546,25 @@ func (c *Client) DeleteMessage(chat types.JID, sender types.JID, msgID types.Mes
 	return err
 }
 
-func (c *Client) SendInteractiveListMenu(to types.JID, body, footer, buttonTitle string, sections []commands.MenuListSection, quoted *events.Message) error {
+func (c *Client) SendInteractiveListMenu(to types.JID, imgData []byte, body, footer, buttonTitle string, sections []commands.MenuListSection, quoted *events.Message) error {
+	// Optional banner image as the card header.
+	var imgMsg *waE2E.ImageMessage
+	if len(imgData) > 0 {
+		if up, err := c.wa.Upload(context.Background(), imgData, whatsmeow.MediaImage); err == nil {
+			imgMsg = &waE2E.ImageMessage{
+				Mimetype:      proto.String(http.DetectContentType(imgData)),
+				URL:           proto.String(up.URL),
+				DirectPath:    proto.String(up.DirectPath),
+				MediaKey:      up.MediaKey,
+				FileEncSHA256: up.FileEncSHA256,
+				FileSHA256:    up.FileSHA256,
+				FileLength:    proto.Uint64(uint64(len(imgData))),
+			}
+		} else {
+			logger.Yellow("[Menu Interactive] upload do banner falhou: %v", err)
+		}
+	}
+
 	paramsPayload := map[string]any{
 		"title":    buttonTitle,
 		"sections": sections,
@@ -556,9 +574,17 @@ func (c *Client) SendInteractiveListMenu(to types.JID, body, footer, buttonTitle
 		return err
 	}
 
+	header := &waE2E.InteractiveMessage_Header{
+		HasMediaAttachment: proto.Bool(imgMsg != nil),
+	}
+	if imgMsg != nil {
+		header.Media = &waE2E.InteractiveMessage_Header_ImageMessage{ImageMessage: imgMsg}
+	}
+
 	msg := &waE2E.Message{
 		InteractiveMessage: &waE2E.InteractiveMessage{
 			ContextInfo: c.quotedContext(quoted, nil),
+			Header:      header,
 			Body:        &waE2E.InteractiveMessage_Body{Text: proto.String(body)},
 			Footer:      &waE2E.InteractiveMessage_Footer{Text: proto.String(footer)},
 			InteractiveMessage: &waE2E.InteractiveMessage_NativeFlowMessage_{

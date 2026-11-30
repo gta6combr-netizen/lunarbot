@@ -24,7 +24,7 @@ type BotAPI interface {
 	SendSticker(to types.JID, webpData []byte, quoted *events.Message) error
 	SendStickerWithAudio(to types.JID, webpData, audioData []byte, isAnimated bool, quoted *events.Message) error
 	SendDocument(to types.JID, data []byte, filename, mimetype, caption string, quoted *events.Message) error
-	SendInteractiveListMenu(to types.JID, body, footer, buttonTitle string, sections []MenuListSection, quoted *events.Message) error
+	SendInteractiveListMenu(to types.JID, imgData []byte, body, footer, buttonTitle string, sections []MenuListSection, quoted *events.Message) error
 	DeleteMessage(chat types.JID, sender types.JID, msgID types.MessageID) error
 	GetGroupInfo(ctx context.Context, jid types.JID) (*types.GroupInfo, error)
 	InvalidateGroupCache(jid types.JID)
@@ -109,8 +109,8 @@ func (c *Context) SendAudioWithCard(data []byte, ptt bool, title, body, sourceUR
 	return c.Bot.SendAudioWithCard(c.From, data, ptt, title, body, sourceURL, thumbURL, thumb, c.Event)
 }
 
-func (c *Context) SendInteractiveListMenu(body, footer, buttonTitle string, sections []MenuListSection) error {
-	return c.Bot.SendInteractiveListMenu(c.From, body, footer, buttonTitle, sections, c.Event)
+func (c *Context) SendInteractiveListMenu(imgData []byte, body, footer, buttonTitle string, sections []MenuListSection) error {
+	return c.Bot.SendInteractiveListMenu(c.From, imgData, body, footer, buttonTitle, sections, c.Event)
 }
 
 type Command struct {
