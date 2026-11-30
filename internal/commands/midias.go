@@ -664,47 +664,81 @@ func registerMidias(r *Registry) {
 			ctx.React("🔊")
 
 			if kind == "video" {
-				// Figurinha animada: 20s rodando em loop no celular.
-				// Fixa 20fps e só reduz tamanho/qualidade até caber no limite.
+				// Figurinha animada: alvo de 20s em loop a 20fps. Se não couber
+				// em ~500KB, encurta o trecho sozinho em vez de pedir outro vídeo.
 				attempts := []struct {
 					width int
-					fps   int
 					qv    int
 				}{
-					{width: 320, fps: 20, qv: 42},
-					{width: 288, fps: 20, qv: 36},
-					{width: 256, fps: 20, qv: 30},
-					{width: 224, fps: 20, qv: 26},
-					{width: 192, fps: 20, qv: 22},
-					{width: 160, fps: 20, qv: 18},
-					{width: 144, fps: 20, qv: 16},
-					{width: 128, fps: 20, qv: 14},
+					{width: 320, qv: 42},
+					{width: 288, qv: 36},
+					{width: 256, qv: 30},
+					{width: 224, qv: 26},
+					{width: 192, qv: 22},
+					{width: 160, qv: 18},
+					{width: 144, qv: 16},
+					{width: 128, qv: 14},
 				}
+				const maxSticker = 480 * 1024
 				crop := detectCrop(ctx, data, "mp4")
-				var webp []byte
-				for _, a := range attempts {
-					filter := fmt.Sprintf("fps=%d,scale=%d:%d,setsar=1", a.fps, a.width, a.width)
+
+				encode := func(seconds, width, qv int) ([]byte, error) {
+					filter := fmt.Sprintf("fps=20,scale=%d:%d,setsar=1", width, width)
 					if crop != "" {
 						filter = crop + "," + filter
 					}
-					out, err := runFFmpeg(ctx, data, "mp4", "webp", []string{
-						"-t", "20",
+					return runFFmpeg(ctx, data, "mp4", "webp", []string{
+						"-t", fmt.Sprintf("%d", seconds),
 						"-vf", filter,
 						"-vcodec", "libwebp", "-lossless", "0", "-compression_level", "2",
-						"-q:v", fmt.Sprintf("%d", a.qv), "-loop", "0", "-an",
+						"-q:v", fmt.Sprintf("%d", qv), "-loop", "0", "-an",
 					})
+				}
+
+				clipSecs := 20
+				var webp []byte
+				fits := false
+				for _, a := range attempts {
+					out, err := encode(clipSecs, a.width, a.qv)
 					if err != nil {
 						return ctx.Reply("❌ Erro ao gerar figurinha: " + err.Error())
 					}
 					webp = out
-					if len(webp) <= 480*1024 {
+					if len(webp) <= maxSticker {
+						fits = true
 						break
 					}
 				}
-				if len(webp) > 480*1024 {
-					return ctx.Reply("❌ Vídeo pesado demais para figurinha (passou de 500KB). Manda um trecho mais curto.")
+				if !fits {
+					// Última tentativa (128px) estourou: estima quantos segundos
+					// cabem no limite e recodifica só com esse trecho.
+					est := clipSecs * maxSticker * 9 / 10 / len(webp)
+					if est < 4 {
+						est = 4
+					}
+					if est >= clipSecs {
+						est = clipSecs - 1
+					}
+					clipSecs = est
+					for _, a := range attempts {
+						out, err := encode(clipSecs, a.width, a.qv)
+						if err != nil {
+							return ctx.Reply("❌ Erro ao gerar figurinha: " + err.Error())
+						}
+						webp = out
+						if len(webp) <= maxSticker {
+							fits = true
+							break
+						}
+					}
+					if fits {
+						_ = ctx.Reply(fmt.Sprintf("✂️ Vídeo pesado: cortei em *%ds* pra caber na figurinha.", clipSecs))
+					}
 				}
-				ogg, err := runFFmpeg(ctx, data, "mp4", "ogg", []string{"-t", "20", "-vn", "-c:a", "libopus", "-b:a", "48k", "-ac", "1", "-ar", "48000"})
+				if !fits {
+					return ctx.Reply("❌ Não consegui compactar esse vídeo em figurinha. Tenta outro trecho.")
+				}
+				ogg, err := runFFmpeg(ctx, data, "mp4", "ogg", []string{"-t", fmt.Sprintf("%d", clipSecs), "-vn", "-c:a", "libopus", "-b:a", "48k", "-ac", "1", "-ar", "48000"})
 				if err != nil {
 					_ = ctx.SendSticker(webp)
 					return ctx.Reply("⚠️ Figurinha enviada sem áudio (o vídeo não possui faixa de áudio válida).")
