@@ -465,6 +465,21 @@ func TestFallbackAcknowledgesMediaWithoutInventing(t *testing.T) {
 	}
 }
 
+func TestAntiRobotRulesInPrompt(t *testing.T) {
+	prompt := buildLunarSystemPrompt("LCSX", false, nil, nil, "")
+	for _, phrase := range []string{
+		"CARA DE GENTE",
+		"repetir ou citar entre aspas",
+		"narrar sua própria emoção",
+		"pergunta de robô",
+		"não termina toda mensagem com pergunta",
+	} {
+		if !strings.Contains(prompt, phrase) {
+			t.Errorf("prompt missing anti-robot rule %q", phrase)
+		}
+	}
+}
+
 func TestNoDivaOrKkkSpamInPrompt(t *testing.T) {
 	prompt := buildLunarSystemPrompt("LCSX", false, nil, nil, "")
 	for _, phrase := range []string{"BAIXA A BOLA", "NÃO é estrela", "NUNCA se autopromova", "no máximo uma vez", "NUNCA termine toda mensagem com 'kkkk'", "NÃO é roteiro"} {
