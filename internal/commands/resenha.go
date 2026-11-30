@@ -28,6 +28,78 @@ type meterSpec struct {
 	Label   string
 }
 
+// zoeiraRankSpec descreve um rank brincadeira do grupo (rankgay, rankcorno...).
+type zoeiraRankSpec struct {
+	Name    string
+	Aliases []string
+	Emoji   string
+	Label   string
+}
+
+// zoeiraRanks é a família de ranks resenha. Fica separada dos medidores
+// (meterSpec): o medidor avalia uma pessoa, o rank ordena o grupo.
+var zoeiraRanks = []zoeiraRankSpec{
+	{Name: "rankgay", Aliases: []string{"rankgayzao", "rankviado"}, Emoji: "🌈", Label: "gay"},
+	{Name: "rankcorno", Aliases: []string{"rankcornaozada"}, Emoji: "🦌", Label: "corno"},
+	{Name: "rankgado", Aliases: []string{"rankgadometro"}, Emoji: "🐂", Label: "gado"},
+	{Name: "rankgostoso", Aliases: []string{"rankgostosa"}, Emoji: "🔥", Label: "gostoso(a)"},
+	{Name: "ranklindo", Aliases: []string{"rankbonito", "rankbonita"}, Emoji: "😍", Label: "lindo(a)"},
+	{Name: "rankfeio", Aliases: []string{"rankfeia"}, Emoji: "👹", Label: "feio(a)"},
+	{Name: "rankburro", Aliases: []string{"rankburra"}, Emoji: "🐴", Label: "burro(a)"},
+	{Name: "rankinteligente", Aliases: []string{"rankqi"}, Emoji: "🧠", Label: "inteligente"},
+	{Name: "ranknerd", Aliases: []string{"rankgeek"}, Emoji: "🤓", Label: "nerd"},
+	{Name: "rankrico", Aliases: []string{"rankriquela"}, Emoji: "💸", Label: "rico(a)"},
+	{Name: "rankpobre", Emoji: "🪙", Label: "pobre"},
+	{Name: "ranksafado", Aliases: []string{"ranksafada"}, Emoji: "😈", Label: "safado(a)"},
+	{Name: "rankbebado", Aliases: []string{"rankbebada", "rankcachaceiro"}, Emoji: "🍺", Label: "bêbado(a)"},
+	{Name: "ranksortudo", Aliases: []string{"ranksortuda"}, Emoji: "🍀", Label: "sortudo(a)"},
+	{Name: "rankbravo", Aliases: []string{"rankraivoso"}, Emoji: "😡", Label: "bravo(a)"},
+	{Name: "rankchato", Aliases: []string{"rankchata"}, Emoji: "😴", Label: "chato(a)"},
+	{Name: "rankvelho", Aliases: []string{"rankidoso"}, Emoji: "👴", Label: "velho"},
+	{Name: "ranksigma", Aliases: []string{"ranksigmaboy"}, Emoji: "🗿", Label: "sigma"},
+}
+
+// runZoeiraRank sorteia participantes do grupo e monta um ranking com
+// percentuais aleatórios. statLabel vazio omite o rótulo (usado pelo .topgado).
+func runZoeiraRank(ctx *Context, emoji, title, statLabel string) error {
+	if ctx.GroupInfo == nil || len(ctx.GroupInfo.Participants) == 0 {
+		return ctx.Reply("❌ Sem participantes.")
+	}
+	parts := ctx.GroupInfo.Participants
+	shuffled := make([]types.GroupParticipant, len(parts))
+	copy(shuffled, parts)
+	for i := len(shuffled) - 1; i > 0; i-- {
+		j := randInt(0, i)
+		shuffled[i], shuffled[j] = shuffled[j], shuffled[i]
+	}
+	var sb strings.Builder
+	sb.WriteString(fmt.Sprintf("%s *%s DO GRUPO*\n\n", emoji, strings.ToUpper(title)))
+	var entries []rankEntry
+	var mentions []string
+	limit := 5
+	if len(shuffled) < limit {
+		limit = len(shuffled)
+	}
+	for i := 0; i < limit; i++ {
+		p := shuffled[i]
+		pct := randInt(50, 100)
+		stat := fmt.Sprintf("%d%%", pct)
+		if statLabel != "" {
+			stat = fmt.Sprintf("%d%% %s", pct, statLabel)
+		}
+		mentions = append(mentions, p.JID.String())
+		sb.WriteString(fmt.Sprintf("%d. %s — *%s*\n", i+1, mentionTag(p.JID), stat))
+		entries = append(entries, rankEntry{
+			Pos:    i + 1,
+			Name:   "@" + p.JID.User,
+			Stat:   stat,
+			Avatar: fetchAvatar(ctx, p.JID),
+		})
+	}
+	img, err := renderRankCard(ctx.Config.RootDir, strings.ToUpper(title), entries, colAmber)
+	return sendCard(ctx, img, err, sb.String(), mentions...)
+}
+
 func validGIFBytes(b []byte) bool {
 	return len(b) > 4096 && strings.HasPrefix(string(b[:6]), "GIF8")
 }
@@ -560,40 +632,22 @@ func registerResenha(r *Registry) {
 		Name: "topgado", Aliases: []string{"topcorno", "toprico", "topbonito"}, Category: "resenha", OnlyGroup: true,
 		Description: "Ranking aleatório do grupo",
 		Execute: func(ctx *Context) error {
-			if ctx.GroupInfo == nil || len(ctx.GroupInfo.Participants) == 0 {
-				return ctx.Reply("❌ Sem participantes.")
-			}
-			parts := ctx.GroupInfo.Participants
-			shuffled := make([]types.GroupParticipant, len(parts))
-			copy(shuffled, parts)
-			for i := len(shuffled) - 1; i > 0; i-- {
-				j := randInt(0, i)
-				shuffled[i], shuffled[j] = shuffled[j], shuffled[i]
-			}
-			var sb strings.Builder
-			sb.WriteString(fmt.Sprintf("🏆 *TOP %s DO GRUPO*\n\n", strings.ToUpper(ctx.CmdName)))
-			var entries []rankEntry
-			var mentions []string
-			limit := 5
-			if len(shuffled) < limit {
-				limit = len(shuffled)
-			}
-			for i := 0; i < limit; i++ {
-				p := shuffled[i]
-				pct := randInt(50, 100)
-				mentions = append(mentions, p.JID.String())
-				sb.WriteString(fmt.Sprintf("%d. %s — *%d%%*\n", i+1, mentionTag(p.JID), pct))
-				entries = append(entries, rankEntry{
-					Pos:    i + 1,
-					Name:   "@" + p.JID.User,
-					Stat:   fmt.Sprintf("%d%%", pct),
-					Avatar: fetchAvatar(ctx, p.JID),
-				})
-			}
-			img, err := renderRankCard(ctx.Config.RootDir, "TOP "+strings.ToUpper(ctx.CmdName), entries, colAmber)
-			return sendCard(ctx, img, err, sb.String(), mentions...)
+			return runZoeiraRank(ctx, "🏆", "TOP "+strings.ToUpper(ctx.CmdName), "")
 		},
 	})
+
+	// Família de ranks zoeira: sorteia até 5 participantes do grupo e dá um
+	// percentual aleatório pra cada — só pela resenha, sem persistir nada.
+	for _, z := range zoeiraRanks {
+		zs := z
+		r.Register(&Command{
+			Name: zs.Name, Aliases: zs.Aliases, Category: "resenha", OnlyGroup: true,
+			Description: fmt.Sprintf("Ranking zoeira de %s do grupo", zs.Label),
+			Execute: func(ctx *Context) error {
+				return runZoeiraRank(ctx, zs.Emoji, "RANK "+strings.ToUpper(zs.Label), zs.Label)
+			},
+		})
+	}
 
 	r.Register(&Command{
 		Name: "gif", Aliases: []string{"giphy", "klipy"}, Category: "resenha",
