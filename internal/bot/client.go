@@ -44,6 +44,10 @@ type Client struct {
 	registry *commands.Registry
 	latam    *latam.Sync
 
+	// session é o banco da sessão do WhatsApp, usado só para ler
+	// whatsmeow_lid_map e consolidar identidades no boot.
+	session *sql.DB
+
 	qrMu        sync.RWMutex
 	currentQR   []byte
 	isConnected bool
@@ -95,23 +99,30 @@ func (c *Client) SetLATAM(s *latam.Sync) {
 func NewClient(cfg *config.Config, database *db.DB, reg *commands.Registry, useCode bool, restartFn func()) (*Client, error) {
 	ctx := context.Background()
 	var container *sqlstore.Container
+	// Handle extra para ler whatsmeow_lid_map: o container não enumera os
+	// pares LID->PN, e é essa tabela que consolida identidades antigas.
+	var sessionDB *sql.DB
 	if dbURL := os.Getenv("DATABASE_URL"); dbURL != "" {
 		pgDB, err := sql.Open("pgx", dbURL)
 		if err != nil {
 			return nil, fmt.Errorf("failed to open postgres session db: %w", err)
 		}
+		sessionDB = pgDB
 		container = sqlstore.NewWithDB(pgDB, "postgres", waLog.Noop)
 		if err := container.Upgrade(ctx); err != nil {
 			pgDB.Close()
 			return nil, fmt.Errorf("failed to upgrade postgres session db: %w", err)
 		}
 	} else {
-		sessionDB := filepath.Join(cfg.RootDir, "database", "whatsmeow.db")
-		dsn := fmt.Sprintf("file:%s?_pragma=foreign_keys(1)&_pragma=journal_mode(WAL)&_pragma=busy_timeout(5000)", sessionDB)
+		sessionPath := filepath.Join(cfg.RootDir, "database", "whatsmeow.db")
+		dsn := fmt.Sprintf("file:%s?_pragma=foreign_keys(1)&_pragma=journal_mode(WAL)&_pragma=busy_timeout(5000)", sessionPath)
 		var err error
 		container, err = sqlstore.New(ctx, "sqlite", dsn, waLog.Noop)
 		if err != nil {
 			return nil, err
+		}
+		if extra, err := sql.Open("sqlite", dsn); err == nil {
+			sessionDB = extra
 		}
 	}
 	deviceStore, err := container.GetFirstDevice(ctx)
@@ -125,6 +136,7 @@ func NewClient(cfg *config.Config, database *db.DB, reg *commands.Registry, useC
 		db:         database,
 		cfg:        cfg,
 		registry:   reg,
+		session:    sessionDB,
 		groupCache: make(map[types.JID]groupCacheEntry),
 		seen:       make(map[string]time.Time),
 		flood:      make(map[string][]time.Time),
@@ -136,6 +148,9 @@ func NewClient(cfg *config.Config, database *db.DB, reg *commands.Registry, useC
 	logger.Green("[Lunar Search] keys: gemini=%t tavily=%t serper=%t hms=%t",
 		cfg.GeminiAPIKey != "", cfg.TavilyAPIKey != "", cfg.SerperAPIKey != "", cfg.HMSAPIKey != "")
 	c.initQueue()
+
+	// Junta duplicados de identidade legados sem atrasar o handler.
+	go c.consolidateIdentities()
 
 	waClient.AddEventHandler(c.handleEvent)
 
@@ -275,6 +290,170 @@ func (c *Client) ResolvePN(jid types.JID) types.JID {
 	return jid.ToNonAD()
 }
 
+// storePNForLID consulta a sessão do WhatsApp pelo telefone pareado a um LID.
+// Devolve JID vazio quando o mapeamento ainda não chegou.
+func (c *Client) storePNForLID(lid types.JID) types.JID {
+	if lid.Server != types.HiddenUserServer {
+		return types.JID{}
+	}
+	pn, err := c.wa.Store.LIDs.GetPNForLID(context.Background(), lid)
+	if err != nil || pn.IsEmpty() {
+		return types.JID{}
+	}
+	return pn.ToNonAD()
+}
+
+// learnIdentity grava o par LID->PN e consolida as linhas que o endereçamento
+// inconsistente deixou para trás. O merge só roda quando o par é novo, então o
+// caminho comum custa um único SELECT.
+func (c *Client) learnIdentity(lid, pn types.JID) {
+	lid, pn = lid.ToNonAD(), pn.ToNonAD()
+	if lid.User == "" || pn.User == "" || lid.Server != types.HiddenUserServer || pn.Server != types.DefaultUserServer {
+		return
+	}
+	if !c.db.LearnIdentity(lid.String(), pn.String()) {
+		return
+	}
+	if err := c.db.MergeIdentity(lid.String(), pn.String()); err != nil {
+		logger.Red("[Identidade] falha ao consolidar %s em %s: %v", lid, pn, err)
+		return
+	}
+	logger.Green("[Identidade] %s consolidado em %s", lid, pn)
+}
+
+// canonicalSender resolve o remetente para a identidade de telefone sempre que
+// existir uma, para a mesma pessoa nunca ocupar duas linhas de economia.
+// Fontes, em ordem: endereço alternativo do próprio stanza, mapa LID da
+// sessão, mapa que já aprendemos e, por fim, a lista de participantes.
+func (c *Client) canonicalSender(sender, alt types.JID, participants []types.GroupParticipant) types.JID {
+	sender = sender.ToNonAD()
+	if sender.Server != types.HiddenUserServer {
+		return sender
+	}
+	if pn := pnJID(alt); !pn.IsEmpty() {
+		c.learnIdentity(sender, pn)
+		return pn
+	}
+	if pn := c.storePNForLID(sender); !pn.IsEmpty() {
+		c.learnIdentity(sender, pn)
+		return pn
+	}
+	if learned := c.db.PNForLID(sender.String()); learned != "" {
+		if jid, err := types.ParseJID(learned); err == nil && !jid.IsEmpty() {
+			return jid.ToNonAD()
+		}
+	}
+	for _, p := range participants {
+		if p.LID.ToNonAD() != sender && p.JID.ToNonAD() != sender {
+			continue
+		}
+		if pn := c.participantPN(p); !pn.IsEmpty() {
+			c.learnIdentity(sender, pn)
+			return pn
+		}
+	}
+	return sender
+}
+
+// CanonicalizeSender resolve um JID de alvo (menção/resposta) para a
+// identidade de telefone, aprendendo o par quando o grupo expõe o número.
+func (c *Client) CanonicalizeSender(jid types.JID, participants []types.GroupParticipant) types.JID {
+	return c.canonicalSender(jid, types.JID{}, participants)
+}
+
+// participantPN extrai a identidade de telefone de um participante de grupo.
+func (c *Client) participantPN(p types.GroupParticipant) types.JID {
+	if !p.PhoneNumber.IsEmpty() {
+		return p.PhoneNumber.ToNonAD()
+	}
+	if p.JID.Server == types.DefaultUserServer && p.JID.User != "" {
+		return p.JID.ToNonAD()
+	}
+	if pn := c.storePNForLID(p.JID.ToNonAD()); !pn.IsEmpty() {
+		return pn
+	}
+	return types.JID{}
+}
+
+// pnJID devolve o próprio JID quando ele é um telefone, senão vazio.
+func pnJID(jid types.JID) types.JID {
+	jid = jid.ToNonAD()
+	if jid.Server == types.DefaultUserServer && jid.User != "" {
+		return jid
+	}
+	return types.JID{}
+}
+
+// consolidateIdentities absorve nas linhas de telefone tudo que ficou gravado
+// sob um LID. Roda uma vez por boot, em background. Os pares vêm do mapa que já
+// aprendemos e da tabela whatsmeow_lid_map da sessão.
+func (c *Client) consolidateIdentities() int {
+	lids := c.db.LIDsWithRecords()
+	for _, p := range c.sessionLIDPairs() {
+		c.db.LearnIdentity(p.LID, p.PN)
+	}
+	merged := c.mergeLIDs(lids)
+	if merged > 0 {
+		logger.Green("[Identidade] %d identidade(s) consolidada(s) no boot", merged)
+	}
+	return merged
+}
+
+// mergeLIDs resolve cada LID pendente e junta suas linhas na do telefone.
+func (c *Client) mergeLIDs(lids []string) int {
+	merged := 0
+	for _, lidStr := range lids {
+		lid, err := types.ParseJID(lidStr)
+		if err != nil || lid.Server != types.HiddenUserServer {
+			continue
+		}
+		pn := c.db.PNForLID(lidStr)
+		if pn == "" {
+			resolved := c.storePNForLID(lid)
+			if resolved.IsEmpty() {
+				continue
+			}
+			c.db.LearnIdentity(lidStr, resolved.String())
+			pn = resolved.String()
+		}
+		if err := c.db.MergeIdentity(lidStr, pn); err == nil {
+			merged++
+		}
+	}
+	return merged
+}
+
+// ConsolidateIdentities força a consolidação agora e devolve quantas juntou.
+// Sustenta o comando .fixids.
+func (c *Client) ConsolidateIdentities() int {
+	return c.consolidateIdentities()
+}
+
+// sessionLIDPairs lê whatsmeow_lid_map direto: o container do whatsmeow não
+// oferece enumeração e é essa tabela que tem o histórico de todos os pares.
+func (c *Client) sessionLIDPairs() []db.IdentityPair {
+	if c.session == nil {
+		return nil
+	}
+	rows, err := c.session.Query(`SELECT lid, pn FROM whatsmeow_lid_map`)
+	if err != nil {
+		return nil
+	}
+	defer rows.Close()
+	var out []db.IdentityPair
+	for rows.Next() {
+		var lid, pn string
+		if err := rows.Scan(&lid, &pn); err != nil {
+			continue
+		}
+		out = append(out, db.IdentityPair{
+			LID: lid + "@" + string(types.HiddenUserServer),
+			PN:  pn + "@" + string(types.DefaultUserServer),
+		})
+	}
+	return out
+}
+
 func (c *Client) GetGroupInfo(ctx context.Context, jid types.JID) (*types.GroupInfo, error) {
 	c.groupMu.RLock()
 	entry, ok := c.groupCache[jid]
@@ -289,7 +468,20 @@ func (c *Client) GetGroupInfo(ctx context.Context, jid types.JID) (*types.GroupI
 	c.groupMu.Lock()
 	c.groupCache[jid] = groupCacheEntry{info: info, expiresAt: time.Now().Add(5 * time.Minute)}
 	c.groupMu.Unlock()
+	// Lista fresca: aproveita os telefones pareados que o grupo expõe (uma vez
+	// por refresh, não a cada mensagem) para aprender identidades LID->PN.
+	go c.harvestIdentities(info.Participants)
 	return info, nil
+}
+
+// harvestIdentities grava só os pares que vêm de graça no payload do grupo.
+func (c *Client) harvestIdentities(participants []types.GroupParticipant) {
+	for _, p := range participants {
+		if p.LID.Server != types.HiddenUserServer || p.PhoneNumber.IsEmpty() {
+			continue
+		}
+		c.learnIdentity(p.LID.ToNonAD(), p.PhoneNumber.ToNonAD())
+	}
 }
 
 func (c *Client) InvalidateGroupCache(jid types.JID) {

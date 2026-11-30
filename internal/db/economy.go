@@ -21,7 +21,7 @@ func normScope(scope string) string {
 // GetScopedUser returns the economy values for one scope (group or PV) merged
 // with the user's global identity (name, achievements, inventory, spouse).
 func (d *DB) GetScopedUser(scope, jid string) *User {
-	jid = normJID(jid)
+	jid = d.resolveIdentity(jid)
 	scope = normScope(scope)
 	global := d.GetUser(jid) // ensures the users row exists; carries global fields
 
@@ -44,7 +44,7 @@ func (d *DB) GetScopedUser(scope, jid string) *User {
 // saveGlobalIdentity writes only the cross-group fields to the users table,
 // leaving the legacy economy columns untouched (kept for rollback).
 func (d *DB) saveGlobalIdentity(u *User) error {
-	u.JID = normJID(u.JID)
+	u.JID = d.resolveIdentity(u.JID)
 	if u.CreatedAt == 0 {
 		u.CreatedAt = time.Now().UnixMilli()
 	}
@@ -64,10 +64,10 @@ func (d *DB) saveGlobalIdentity(u *User) error {
 
 // SaveScopedUser persists economy values for the scope plus the global identity.
 func (d *DB) SaveScopedUser(scope string, u *User) error {
+	u.JID = d.resolveIdentity(u.JID)
 	if err := d.saveGlobalIdentity(u); err != nil {
 		return err
 	}
-	u.JID = normJID(u.JID)
 	scope = normScope(scope)
 	d.mu.Lock()
 	defer d.mu.Unlock()
@@ -93,7 +93,7 @@ func (d *DB) AddScopedCoins(scope, jid string, amount int64) int64 {
 
 // SpendScopedCoins deducts only if the scope balance covers it, atomically.
 func (d *DB) SpendScopedCoins(scope, jid string, amount int64) (int64, bool) {
-	jid = normJID(jid)
+	jid = d.resolveIdentity(jid)
 	scope = normScope(scope)
 	if amount <= 0 {
 		return d.GetScopedUser(scope, jid).Coins, true

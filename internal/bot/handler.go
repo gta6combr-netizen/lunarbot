@@ -330,10 +330,7 @@ func (c *Client) handleMessage(evt *events.Message) {
 
 	isGroup := chat.Server == types.GroupServer
 	sender := evt.Info.Sender.ToNonAD()
-	permSender := c.ResolvePN(sender)
-	if evt.Info.SenderAlt.User != "" && permSender.Server == types.HiddenUserServer {
-		permSender = evt.Info.SenderAlt.ToNonAD()
-	}
+	permSender := c.canonicalSender(sender, evt.Info.SenderAlt, nil)
 	if !isGroup && permSender.Server == types.HiddenUserServer && chat.Server == types.DefaultUserServer {
 		permSender = chat.ToNonAD()
 	}
@@ -379,6 +376,11 @@ func (c *Client) handleMessage(evt *events.Message) {
 		if gi, err := c.GetGroupInfo(context.Background(), chat); err == nil && gi != nil {
 			groupInfo = gi
 			groupName = gi.Name
+			// A lista de participantes é onde os grupos migrados para LID
+			// expõem o telefone pareado: melhor fonte para aprender identidade.
+			if refined := c.canonicalSender(sender, evt.Info.SenderAlt, gi.Participants); refined.Server != types.HiddenUserServer {
+				permSender = refined
+			}
 			for _, p := range gi.Participants {
 				pPN := c.ResolvePN(p.JID)
 				if !p.PhoneNumber.IsEmpty() {

@@ -66,6 +66,10 @@ func getContextInfo(m *waE2E.Message) *waE2E.ContextInfo {
 }
 
 func resolveTarget(ctx *Context) types.JID {
+	return canonicalTarget(ctx, resolveTargetRaw(ctx))
+}
+
+func resolveTargetRaw(ctx *Context) types.JID {
 	ci := getContextInfo(ctx.Message)
 	if ci != nil {
 		if len(ci.MentionedJID) > 0 {
@@ -86,6 +90,30 @@ func resolveTarget(ctx *Context) types.JID {
 		}
 	}
 	return types.EmptyJID
+}
+
+// canonicalTarget troca uma menção em LID pelo telefone da mesma pessoa, para
+// créditos, transferências e compras caírem sempre na mesma linha de economia.
+// Pede ao bot que resolva (e aprenda o par), caindo no próprio JID se não der.
+func canonicalTarget(ctx *Context, j types.JID) types.JID {
+	j = j.ToNonAD()
+	if j.IsEmpty() || j.Server != types.HiddenUserServer {
+		return j
+	}
+	resolver, ok := ctx.Bot.(interface {
+		CanonicalizeSender(types.JID, []types.GroupParticipant) types.JID
+	})
+	if !ok {
+		return j
+	}
+	var participants []types.GroupParticipant
+	if ctx.GroupInfo != nil {
+		participants = ctx.GroupInfo.Participants
+	}
+	if resolved := resolver.CanonicalizeSender(j, participants); !resolved.IsEmpty() {
+		return resolved.ToNonAD()
+	}
+	return j
 }
 
 func getQuotedMessage(ctx *Context) *waE2E.Message {

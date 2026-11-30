@@ -166,6 +166,13 @@ func (d *DB) migrate() error {
 		`CREATE TABLE IF NOT EXISTS donos (
 			jid TEXT PRIMARY KEY
 		);`,
+		// Pares LID->PN aprendidos. O mesmo remetente chega ora como LID, ora
+		// como telefone; sem isto cada endereço vira uma linha separada.
+		`CREATE TABLE IF NOT EXISTS identity_map (
+			lid TEXT PRIMARY KEY,
+			pn TEXT NOT NULL,
+			updated_at BIGINT DEFAULT 0
+		);`,
 		`CREATE TABLE IF NOT EXISTS premium_users (
 			jid TEXT PRIMARY KEY,
 			expires_at BIGINT DEFAULT 0
@@ -334,7 +341,7 @@ func normJID(jid string) string {
 }
 
 func (d *DB) GetUser(jid string) *User {
-	jid = normJID(jid)
+	jid = d.resolveIdentity(jid)
 	d.mu.Lock()
 	defer d.mu.Unlock()
 
@@ -460,7 +467,7 @@ func (d *DB) TopUsers(orderBy string, limit int) []*User {
 
 // Donos & Premium
 func (d *DB) IsDonoExtra(jid string) bool {
-	jid = normJID(jid)
+	jid = d.resolveIdentity(jid)
 	d.mu.RLock()
 	defer d.mu.RUnlock()
 	var count int
@@ -469,16 +476,18 @@ func (d *DB) IsDonoExtra(jid string) bool {
 }
 
 func (d *DB) AddDono(jid string) error {
+	jid = d.resolveIdentity(jid)
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	_, err := d.exec(`INSERT INTO donos (jid) VALUES (?) ON CONFLICT(jid) DO NOTHING`, normJID(jid))
+	_, err := d.exec(`INSERT INTO donos (jid) VALUES (?) ON CONFLICT(jid) DO NOTHING`, jid)
 	return err
 }
 
 func (d *DB) DelDono(jid string) error {
+	jid = d.resolveIdentity(jid)
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	_, err := d.exec(`DELETE FROM donos WHERE jid = ?`, normJID(jid))
+	_, err := d.exec(`DELETE FROM donos WHERE jid = ?`, jid)
 	return err
 }
 
@@ -501,7 +510,7 @@ func (d *DB) ListDonos() []string {
 }
 
 func (d *DB) IsPremium(jid string) bool {
-	jid = normJID(jid)
+	jid = d.resolveIdentity(jid)
 	d.mu.RLock()
 	defer d.mu.RUnlock()
 	var exp int64
@@ -516,20 +525,22 @@ func (d *DB) IsPremium(jid string) bool {
 }
 
 func (d *DB) AddPremium(jid string, days int) error {
+	jid = d.resolveIdentity(jid)
 	var exp int64
 	if days > 0 {
 		exp = time.Now().Add(time.Duration(days) * 24 * time.Hour).UnixMilli()
 	}
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	_, err := d.exec(`INSERT INTO premium_users (jid, expires_at) VALUES (?, ?) ON CONFLICT(jid) DO UPDATE SET expires_at=excluded.expires_at`, normJID(jid), exp)
+	_, err := d.exec(`INSERT INTO premium_users (jid, expires_at) VALUES (?, ?) ON CONFLICT(jid) DO UPDATE SET expires_at=excluded.expires_at`, jid, exp)
 	return err
 }
 
 func (d *DB) DelPremium(jid string) error {
+	jid = d.resolveIdentity(jid)
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	_, err := d.exec(`DELETE FROM premium_users WHERE jid = ?`, normJID(jid))
+	_, err := d.exec(`DELETE FROM premium_users WHERE jid = ?`, jid)
 	return err
 }
 
@@ -1314,7 +1325,7 @@ func (d *DB) GetLunarMemories(scopeID string, limit int) []string {
 // SpendCoins deducts amount only if the balance covers it. It is a single
 // conditional UPDATE so two concurrent charges cannot both pass the check.
 func (d *DB) SpendCoins(jid string, amount int64) (int64, bool) {
-	jid = normJID(jid)
+	jid = d.resolveIdentity(jid)
 	if amount <= 0 {
 		return d.GetUser(jid).Coins, true
 	}

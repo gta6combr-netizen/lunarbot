@@ -55,6 +55,19 @@ func registerDono(r *Registry) {
 	})
 
 	r.Register(&Command{
+		Name: "fixids", Aliases: []string{"consolidarids", "unificarids"}, Category: "dono", Dono: true,
+		Description: "Consolida identidades LID/PN duplicadas no ranking",
+		Execute: func(ctx *Context) error {
+			merged := 0
+			if fixer, ok := ctx.Bot.(interface{ ConsolidateIdentities() int }); ok {
+				merged = fixer.ConsolidateIdentities()
+			}
+			known := len(ctx.DB.IdentityPairs())
+			return ctx.Reply(fmt.Sprintf("🔗 *Identidades consolidadas agora:* %d\n📇 *Pares LID/PN conhecidos:* %d\nOs duplicados do ranking já foram absorvidos na linha do número.", merged, known))
+		},
+	})
+
+	r.Register(&Command{
 		Name: "addvip", Category: "dono", Dono: true,
 		Description: "Adiciona usuário VIP/Premium (.addvip,dias,numero ou .addvip @user [dias])",
 		Execute: func(ctx *Context) error {
@@ -367,6 +380,14 @@ func registerDono(r *Registry) {
 // actual reply. bad=true means the user clearly aimed at someone but nothing
 // matched, so the command warns instead of silently applying to the sender.
 func resolveGiveTarget(ctx *Context, skipIdx int) (types.JID, bool) {
+	j, bad := resolveGiveTargetRaw(ctx, skipIdx)
+	if bad || j.IsEmpty() {
+		return j, bad
+	}
+	return canonicalTarget(ctx, j), false
+}
+
+func resolveGiveTargetRaw(ctx *Context, skipIdx int) (types.JID, bool) {
 	ci := getContextInfo(ctx.Message)
 	if ci != nil && len(ci.MentionedJID) > 0 {
 		if j, err := types.ParseJID(ci.MentionedJID[0]); err == nil {
