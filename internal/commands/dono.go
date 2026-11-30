@@ -7,6 +7,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
 
 	"nyxbot-go/internal/config"
 	"nyxbot-go/internal/logger"
@@ -319,7 +320,10 @@ func registerDono(r *Registry) {
 			if !ok || amount <= 0 || amount > 1_000_000_000 {
 				return ctx.Reply("❗ Use `.darmoeda <quantia> [@alguém]` — sem marcar, cai em você.")
 			}
-			target := resolveGiveTarget(ctx, idx)
+			target, bad := resolveGiveTarget(ctx, idx)
+			if bad {
+				return ctx.Reply("❗ Não achei essa pessoa — marque tocando no nome dela ou mande o número.")
+			}
 			bal := ctx.DB.AddScopedCoins(ctx.ScopeID, target.String(), amount)
 			nome, sim := ctx.Config.Moeda.Nome, ctx.Config.Moeda.Simbolo
 			if target.User == ctx.PermSender.User {
@@ -340,7 +344,10 @@ func registerDono(r *Registry) {
 			if !ok || lvl < 1 || lvl > 50000000000 {
 				return ctx.Reply("❗ Use `.darnivel <nível> [@alguém]` — de 1 a 50000000000.")
 			}
-			target := resolveGiveTarget(ctx, idx)
+			target, bad := resolveGiveTarget(ctx, idx)
+			if bad {
+				return ctx.Reply("❗ Não achei essa pessoa — marque tocando no nome dela ou mande o número.")
+			}
 			ctx.DB.SetScopedLevel(ctx.ScopeID, target.String(), lvl)
 			if target.User == ctx.PermSender.User {
 				return ctx.Reply(fmt.Sprintf("⬆️ Você agora é *nível %d*.", lvl))
@@ -352,33 +359,157 @@ func registerDono(r *Registry) {
 	})
 }
 
-// resolveGiveTarget picks who receives an owner-granted value: the first
-// mention, the quoted message author, an explicit phone number, or the sender.
-// skipIdx is the Args slot already consumed as the value, so a bare numeric
-// value is never mistaken for a phone JID.
-func resolveGiveTarget(ctx *Context, skipIdx int) types.JID {
-	if ci := getContextInfo(ctx.Message); ci != nil {
-		if len(ci.MentionedJID) > 0 {
-			if j, err := types.ParseJID(ci.MentionedJID[0]); err == nil {
-				return j.ToNonAD()
-			}
-		}
-		if ci.Participant != nil && *ci.Participant != "" {
-			if j, err := types.ParseJID(*ci.Participant); err == nil {
-				return j.ToNonAD()
-			}
+// resolveGiveTarget picks who receives an owner-granted value and reports
+// whether the user aimed at someone the bot could not identify.
+//
+// Order matters: a structured mention wins, then an explicit phone number, then
+// a textual "@Nome" matched against the group, then the quoted author of an
+// actual reply. bad=true means the user clearly aimed at someone but nothing
+// matched, so the command warns instead of silently applying to the sender.
+func resolveGiveTarget(ctx *Context, skipIdx int) (types.JID, bool) {
+	ci := getContextInfo(ctx.Message)
+	if ci != nil && len(ci.MentionedJID) > 0 {
+		if j, err := types.ParseJID(ci.MentionedJID[0]); err == nil {
+			return j.ToNonAD(), false
 		}
 	}
+
+	atHint := false
 	for i, tok := range ctx.Args {
 		if i == skipIdx {
 			continue
 		}
-		// Phone numbers are long; granted values are consumed above via skipIdx.
+		tok = strings.TrimSpace(tok)
+		if strings.HasPrefix(tok, "@") {
+			atHint = true
+		}
 		if d := cleanDigits(tok); len(d) >= 10 {
-			return types.NewJID(d, types.DefaultUserServer)
+			return types.NewJID(d, types.DefaultUserServer), false
 		}
 	}
-	return ctx.PermSender
+
+	if j := resolveNamedMention(ctx, skipIdx); !j.IsEmpty() {
+		return j, false
+	}
+
+	// ContextInfo.Participant is the author of the context, which in groups is
+	// usually the sender themselves. Only trust it for a genuine reply, and only
+	// after the explicit hints above, so ".darnivel 200 @Alguém" never lands on
+	// whoever the command replied to.
+	if ci != nil && ci.QuotedMessage != nil && ci.Participant != nil && *ci.Participant != "" {
+		if j, err := types.ParseJID(*ci.Participant); err == nil {
+			return j.ToNonAD(), false
+		}
+	}
+
+	if atHint {
+		return types.EmptyJID, true
+	}
+	return ctx.PermSender, false
+}
+
+// resolveNamedMention maps a textual "@Nome" argument to a group participant by
+// comparing it with push names from the WhatsApp contact store. Typed mentions
+// and clients that send the display name instead of a JID end up here.
+func resolveNamedMention(ctx *Context, skipIdx int) types.JID {
+	if ctx.GroupInfo == nil || len(ctx.GroupInfo.Participants) == 0 {
+		return types.EmptyJID
+	}
+	want := ""
+	for i, tok := range ctx.Args {
+		if i == skipIdx {
+			continue
+		}
+		t := strings.TrimSpace(tok)
+		if !strings.HasPrefix(t, "@") {
+			continue
+		}
+		if len(cleanDigits(t)) >= 10 {
+			return types.EmptyJID // already covered as an explicit phone number
+		}
+		want = normalizeName(strings.TrimPrefix(t, "@"))
+		if want != "" {
+			break
+		}
+	}
+	if want == "" {
+		return types.EmptyJID
+	}
+
+	var match types.JID
+	hits := 0
+	for _, p := range ctx.GroupInfo.Participants {
+		names := []string{p.DisplayName}
+		for _, j := range []types.JID{p.PhoneNumber, p.JID, p.LID} {
+			names = append(names, contactNames(ctx, j)...)
+		}
+		for _, n := range names {
+			if n != "" && normalizeName(n) == want {
+				match = preferredJID(ctx, p.PhoneNumber, p.JID, p.LID)
+				hits++
+				break
+			}
+		}
+	}
+	if hits == 1 && !match.IsEmpty() {
+		return match.ToNonAD()
+	}
+	return types.EmptyJID
+}
+
+// preferredJID prefers a real phone number, resolving a LID when only that is
+// known, so economy rows stay under the phone identity the rest of the bot uses.
+func preferredJID(ctx *Context, candidates ...types.JID) types.JID {
+	for _, j := range candidates {
+		if !j.IsEmpty() && j.Server != types.HiddenUserServer {
+			return j
+		}
+	}
+	if ctx.Bot != nil {
+		if raw := ctx.Bot.Raw(); raw != nil && raw.Store != nil && raw.Store.LIDs != nil {
+			for _, j := range candidates {
+				if j.IsEmpty() {
+					continue
+				}
+				if pn, err := raw.Store.LIDs.GetPNForLID(context.Background(), j); err == nil && !pn.IsEmpty() {
+					return pn
+				}
+			}
+		}
+	}
+	for _, j := range candidates {
+		if !j.IsEmpty() {
+			return j
+		}
+	}
+	return types.EmptyJID
+}
+
+func contactNames(ctx *Context, j types.JID) []string {
+	if ctx.Bot == nil || j.IsEmpty() {
+		return nil
+	}
+	raw := ctx.Bot.Raw()
+	if raw == nil || raw.Store == nil || raw.Store.Contacts == nil {
+		return nil
+	}
+	ci, err := raw.Store.Contacts.GetContact(context.Background(), j)
+	if err != nil {
+		return nil
+	}
+	return []string{ci.FullName, ci.PushName, ci.FirstName}
+}
+
+// normalizeName keeps only letters and digits, lowercased, so "Ryan Derson😍"
+// and "@ryanderson" compare equal.
+func normalizeName(s string) string {
+	var b strings.Builder
+	for _, r := range strings.ToLower(strings.TrimSpace(s)) {
+		if unicode.IsLetter(r) || unicode.IsDigit(r) {
+			b.WriteRune(r)
+		}
+	}
+	return b.String()
 }
 
 // parseGiveAmount returns the first numeric token, its index in Args (so the

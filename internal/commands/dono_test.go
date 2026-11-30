@@ -37,13 +37,28 @@ func TestResolveGiveTargetSkipsValue(t *testing.T) {
 
 	// A lone 11-digit value must not be read as the recipient.
 	ctx := &Context{PermSender: sender, Args: []string{"50000000000"}}
-	if got := resolveGiveTarget(ctx, 0); got != sender {
-		t.Fatalf("valor sozinho virou alvo: %s", got)
+	if got, bad := resolveGiveTarget(ctx, 0); bad || got != sender {
+		t.Fatalf("valor sozinho virou alvo: %s bad=%v", got, bad)
 	}
 
 	// An explicit phone after the value still resolves to that phone.
 	ctx2 := &Context{PermSender: sender, Args: []string{"1000", "5511999999999"}}
-	if got := resolveGiveTarget(ctx2, 0); got != phone {
-		t.Fatalf("telefone explícito não resolvido: %s", got)
+	if got, bad := resolveGiveTarget(ctx2, 0); bad || got != phone {
+		t.Fatalf("telefone explícito não resolvido: %s bad=%v", got, bad)
+	}
+
+	// An unresolved "@Name" must be flagged, never silently applied to sender.
+	ctx3 := &Context{PermSender: sender, Args: []string{"200", "@Fulano"}}
+	if got, bad := resolveGiveTarget(ctx3, 0); !bad || !got.IsEmpty() {
+		t.Fatalf("menção não resolvida: got=%s bad=%v, quer vazio/bad", got, bad)
+	}
+}
+
+func TestNormalizeName(t *testing.T) {
+	if got := normalizeName("@Ryanderson😍🥰"); got != "ryanderson" {
+		t.Fatalf("normalizeName = %q", got)
+	}
+	if normalizeName("Ryan Derson😍") != normalizeName("@ryanderson") {
+		t.Fatal("nomes equivalentes não batem")
 	}
 }
