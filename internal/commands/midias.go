@@ -664,34 +664,37 @@ func registerMidias(r *Registry) {
 			ctx.React("🔊")
 
 			if kind == "video" {
-				vf := "scale=512:512,setsar=1"
-				if crop := detectCrop(ctx, data, "mp4"); crop != "" {
-					vf = crop + "," + vf
+				// Alvo: 30 fps. Acima de 480KB o WhatsApp congela a animação,
+				// então a taxa cai antes do tamanho — 30 -> 24 -> 18 -> 12.
+				attempts := []struct {
+					width int
+					fps   int
+					qv    int
+				}{
+					{width: 320, fps: 30, qv: 40},
+					{width: 288, fps: 24, qv: 35},
+					{width: 256, fps: 18, qv: 30},
+					{width: 256, fps: 12, qv: 26},
 				}
-				// Tenta até 20s mantendo <=480KB para o WhatsApp não congelar a animação
-				vf20 := "fps=10,scale=320:320,setsar=1"
-				if crop := detectCrop(ctx, data, "mp4"); crop != "" {
-					vf20 = crop + "," + vf20
-				}
-				webp, err := runFFmpeg(ctx, data, "mp4", "webp", []string{
-					"-t", "20",
-					"-vf", vf20,
-					"-vcodec", "libwebp", "-lossless", "0", "-compression_level", "2", "-q:v", "40", "-loop", "0", "-an",
-				})
-				if err != nil {
-					return ctx.Reply("❌ Erro ao gerar figurinha: " + err.Error())
-				}
-				if len(webp) > 480*1024 {
-					vfSmall := "fps=8,scale=256:256,setsar=1"
-					if crop := detectCrop(ctx, data, "mp4"); crop != "" {
-						vfSmall = crop + "," + vfSmall
+				crop := detectCrop(ctx, data, "mp4")
+				var webp []byte
+				for _, a := range attempts {
+					filter := fmt.Sprintf("fps=%d,scale=%d:%d,setsar=1", a.fps, a.width, a.width)
+					if crop != "" {
+						filter = crop + "," + filter
 					}
-					if smaller, err := runFFmpeg(ctx, data, "mp4", "webp", []string{
+					out, err := runFFmpeg(ctx, data, "mp4", "webp", []string{
 						"-t", "20",
-						"-vf", vfSmall,
-						"-vcodec", "libwebp", "-lossless", "0", "-compression_level", "3", "-q:v", "30", "-loop", "0", "-an",
-					}); err == nil && len(smaller) > 0 {
-						webp = smaller
+						"-vf", filter,
+						"-vcodec", "libwebp", "-lossless", "0", "-compression_level", "2",
+						"-q:v", fmt.Sprintf("%d", a.qv), "-loop", "0", "-an",
+					})
+					if err != nil {
+						return ctx.Reply("❌ Erro ao gerar figurinha: " + err.Error())
+					}
+					webp = out
+					if len(webp) <= 480*1024 {
+						break
 					}
 				}
 				ogg, err := runFFmpeg(ctx, data, "mp4", "ogg", []string{"-t", "30", "-vn", "-c:a", "libopus", "-b:a", "48k", "-ac", "1", "-ar", "48000"})
@@ -705,7 +708,7 @@ func registerMidias(r *Registry) {
 			// kind == "audio": gera figurinha animada com waveform + áudio embutido no mesmo StickerMessage
 			webp, err := runFFmpeg(ctx, data, "ogg", "webp", []string{
 				"-t", "6",
-				"-filter_complex", "[0:a]showwaves=s=512x512:mode=cline:rate=15:colors=0xa855f7|0x38bdf8,format=yuva420p[v]",
+				"-filter_complex", "[0:a]showwaves=s=512x512:mode=cline:rate=30:colors=0xa855f7|0x38bdf8,format=yuva420p[v]",
 				"-map", "[v]",
 				"-vcodec", "libwebp", "-lossless", "0", "-q:v", "70", "-loop", "0", "-vsync", "0",
 			})

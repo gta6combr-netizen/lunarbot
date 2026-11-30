@@ -853,16 +853,34 @@ func renderTextStickerFrames(rootDir, text string, bg, fg color.RGBA) ([][]byte,
 		return nil, fmt.Errorf("empty text")
 	}
 
-	step := 1
-	if totalRunes > 24 {
-		step = (totalRunes + 23) / 24
+	// Revela palavra por palavra com pausa em cada uma: o texto entra devagar
+	// em vez de despejar caractere por caractere num piscar.
+	wordEnds := wordBoundaryCounts(lineRunes)
+	if len(wordEnds) == 0 {
+		wordEnds = []int{totalRunes}
+	}
+	const (
+		maxWordSteps    = 7
+		framesPerWord   = 4
+		finalHoldFrames = 6
+	)
+	wordStep := 1
+	if len(wordEnds) > maxWordSteps {
+		wordStep = (len(wordEnds) + maxWordSteps - 1) / maxWordSteps
 	}
 
 	var counts []int
-	for c := step; c < totalRunes; c += step {
-		counts = append(counts, c)
+	for i := wordStep - 1; i < len(wordEnds); i += wordStep {
+		for k := 0; k < framesPerWord; k++ {
+			counts = append(counts, wordEnds[i])
+		}
 	}
-	for k := 0; k < 6; k++ {
+	if last := counts[len(counts)-1]; last != totalRunes {
+		for k := 0; k < framesPerWord; k++ {
+			counts = append(counts, totalRunes)
+		}
+	}
+	for k := 0; k < finalHoldFrames; k++ {
 		counts = append(counts, totalRunes)
 	}
 
@@ -897,6 +915,32 @@ func renderTextStickerFrames(rootDir, text string, bg, fg color.RGBA) ([][]byte,
 		frames = append(frames, pngBytes)
 	}
 	return frames, nil
+}
+
+// wordBoundaryCounts devolve quantos caracteres existem ao fim de cada palavra,
+// somando todas as linhas, para revelar o texto palavra por palavra.
+func wordBoundaryCounts(lines [][]rune) []int {
+	var out []int
+	total := 0
+	for _, lr := range lines {
+		inWord := false
+		for _, r := range lr {
+			if r == ' ' || r == '\t' {
+				if inWord {
+					inWord = false
+					out = append(out, total)
+				}
+				total++
+				continue
+			}
+			total++
+			inWord = true
+		}
+		if inWord {
+			out = append(out, total)
+		}
+	}
+	return out
 }
 
 func renderTextStickerPNG(text string, fg color.RGBA) ([]byte, error) {
