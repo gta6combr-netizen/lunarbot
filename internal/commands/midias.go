@@ -665,20 +665,21 @@ func registerMidias(r *Registry) {
 
 			if kind == "video" {
 				// WhatsApp: figurinha animada tem limite de ~500KB e ~10s.
-				// Acima disso o sticker não baixa/renderiza no celular, então
-				// cortamos em 8s e vamos reduzindo até caber no limite.
+				// Prioridade: manter 30fps. Primeiro reduz tamanho/qualidade;
+				// só cai o fps se nem no menor tamanho couber no limite.
 				attempts := []struct {
 					width int
 					fps   int
 					qv    int
 				}{
 					{width: 320, fps: 30, qv: 40},
-					{width: 320, fps: 24, qv: 38},
-					{width: 288, fps: 20, qv: 34},
-					{width: 256, fps: 16, qv: 30},
-					{width: 224, fps: 12, qv: 26},
-					{width: 192, fps: 10, qv: 22},
-					{width: 160, fps: 8, qv: 18},
+					{width: 288, fps: 30, qv: 34},
+					{width: 256, fps: 30, qv: 28},
+					{width: 224, fps: 30, qv: 24},
+					{width: 192, fps: 30, qv: 20},
+					{width: 160, fps: 30, qv: 16},
+					{width: 160, fps: 24, qv: 16},
+					{width: 144, fps: 20, qv: 14},
 				}
 				crop := detectCrop(ctx, data, "mp4")
 				var webp []byte
@@ -720,10 +721,11 @@ func registerMidias(r *Registry) {
 				qv   int
 			}{
 				{512, 30, 70},
-				{448, 24, 55},
-				{384, 20, 45},
-				{320, 14, 35},
-				{256, 10, 28},
+				{448, 30, 55},
+				{384, 30, 45},
+				{320, 30, 35},
+				{256, 30, 26},
+				{256, 24, 22},
 			}
 			var webp []byte
 			for _, a := range waveAttempts {
