@@ -142,10 +142,7 @@ func playCachePut(key string, data []byte) {
 // key is configured) against yt-dlp. When the video id is known, yt-dlp is
 // pointed straight at the watch URL so it does not repeat the YouTube search.
 func fetchPlayAudio(rootDir, rapidKey, vid, query string) ([]byte, error) {
-	cacheKey := "q:" + query
-	if vid != "" {
-		cacheKey = "v:" + vid
-	}
+	cacheKey := playCacheKey(vid, query)
 	if b := playCacheGet(cacheKey); len(b) > 0 {
 		return b, nil
 	}

@@ -12,6 +12,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"time"
 )
 
@@ -105,6 +106,56 @@ func playInfoCard(greeting, requester string, meta ytMeta) string {
 // "preparing" note. Cache hits come back almost instantly and don't need it;
 // a real download exceeds this, so the chat gets a heads-up instead of dead air.
 const playNoticeDelay = 2500 * time.Millisecond
+
+const (
+	// playQueueMax caps how many requests may wait behind the active download.
+	// Beyond that the box would just pile up yt-dlp runs, so we turn people away.
+	playQueueMax = 4
+	// playQueueTimeout bounds how long a queued request waits for its turn.
+	// A single download is capped by playFetchBudget, so this covers one full
+	// run plus a little slack.
+	playQueueTimeout = 75 * time.Second
+)
+
+var (
+	// playSlot serializes .play downloads: one yt-dlp/RapidAPI run at a time
+	// keeps a group spamming .play from saturating the machine.
+	playSlot = make(chan struct{}, 1)
+	// playWaiting counts requests queued behind the active download.
+	playWaiting atomic.Int32
+)
+
+// playCacheKey identifies a .play result. The video id is the stable key; the
+// raw query is only used when the search failed to resolve one.
+func playCacheKey(vid, query string) string {
+	if vid != "" {
+		return "v:" + vid
+	}
+	return "q:" + query
+}
+
+// waitPlaySlot blocks until the download slot frees up. A queued request gets a
+// heads-up with its position instead of sitting in silence.
+func waitPlaySlot(ctx *Context) (func(), error) {
+	select {
+	case playSlot <- struct{}{}:
+		return func() { <-playSlot }, nil
+	default:
+	}
+
+	n := playWaiting.Add(1)
+	defer playWaiting.Add(-1)
+	if n > playQueueMax {
+		return nil, fmt.Errorf("a fila do play tá cheia, tenta de novo em um minutinho")
+	}
+	_ = ctx.Reply(fmt.Sprintf("⏳ Calma, já tem um áudio baixando — você é o %dº da fila. Já já eu pego o seu.", n))
+	select {
+	case playSlot <- struct{}{}:
+		return func() { <-playSlot }, nil
+	case <-time.After(playQueueTimeout):
+		return nil, fmt.Errorf("esperei demais na fila e desisti, tenta de novo")
+	}
+}
 
 // formatViews turns 232917 into 232.917 (pt-BR thousands separator).
 func formatViews(n int64) string {
@@ -286,6 +337,9 @@ func registerDownloads(r *Registry) {
 				vid = v
 			}
 
+			cacheKey := playCacheKey(vid, ctx.Q)
+			cached := playCacheGet(cacheKey)
+
 			// Metadata and cover are fetched in parallel with the audio so the
 			// info card can go out while the song is still downloading.
 			type metaRes struct {
@@ -308,10 +362,29 @@ func registerDownloads(r *Registry) {
 				err  error
 			}
 			audioCh := make(chan audioRes, 1)
-			go func() {
-				d, e := fetchPlayAudio(ctx.Config.RootDir, ctx.Config.RapidAPIKey, vid, ctx.Q)
-				audioCh <- audioRes{d, e}
-			}()
+
+			// Cache hits skip the download slot entirely; otherwise grab it up
+			// front so the download runs while the info card is being built.
+			var releaseSlot func()
+			startAudio := func(release func()) {
+				go func() {
+					defer release()
+					d, e := fetchPlayAudio(ctx.Config.RootDir, ctx.Config.RapidAPIKey, vid, ctx.Q)
+					audioCh <- audioRes{d, e}
+				}()
+			}
+			if len(cached) > 0 {
+				audioCh <- audioRes{data: cached}
+			} else {
+				select {
+				case playSlot <- struct{}{}:
+					releaseSlot = func() { <-playSlot }
+					startAudio(releaseSlot)
+				default:
+					// Another song is downloading: the card goes out first and
+					// the queue note follows it.
+				}
+			}
 
 			// Info card first, so something appears immediately.
 			if mr := <-metaCh; vid != "" {
@@ -323,14 +396,29 @@ func registerDownloads(r *Registry) {
 				}
 			}
 
+			// Slot was busy: join the queue, with a heads-up, instead of piling
+			// another download on top of the one already running.
+			queued := false
+			if releaseSlot == nil && len(cached) == 0 {
+				release, err := waitPlaySlot(ctx)
+				if err != nil {
+					return ctx.Reply("❌ " + err.Error())
+				}
+				queued = true
+				startAudio(release)
+			}
+
 			// Wait for the audio, but don't leave the chat in silence: if it
 			// isn't ready quickly, post a "preparing" note right below the info
-			// card, then drop the audio itself underneath that.
+			// card, then drop the audio itself underneath that. A queued request
+			// already got its note, so it skips this one.
 			var res audioRes
 			select {
 			case res = <-audioCh:
 			case <-time.After(playNoticeDelay):
-				_ = ctx.Reply("🎵 *Preparando o áudio...*")
+				if !queued {
+					_ = ctx.Reply("🎵 *Preparando o áudio...*")
+				}
 				res = <-audioCh
 			}
 			if res.err != nil || len(res.data) == 0 {
