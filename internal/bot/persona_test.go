@@ -225,6 +225,14 @@ func TestSearchFallbackReply(t *testing.T) {
 	if got := searchFallbackReply(nil); !strings.Contains(got, "não consegui pegar") {
 		t.Fatalf("empty fallback should say it could not fetch: %q", got)
 	}
+	// An all-English search answer must never be pasted into the chat.
+	english := searchFallbackReply([]string{"Resumo da busca: The sources indicate that the song was released as an official video and has been viewed many times."})
+	if strings.Contains(strings.ToLower(english), "the sources") || strings.Contains(english, "https://") {
+		t.Fatalf("fallback leaked English/raw text: %q", english)
+	}
+	if !strings.Contains(english, "não consegui pegar") {
+		t.Fatalf("all-English fallback should stay in persona: %q", english)
+	}
 }
 
 func TestSerperPayloadShape(t *testing.T) {

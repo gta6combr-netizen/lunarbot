@@ -984,6 +984,13 @@ func (c *Client) askLunarGemini(chatID, senderJID, senderName, body string, isDo
 	// reply if an API fails. Tavily and Serper are both injected when present.
 	var rawSearchFacts []string
 	shouldSearch := needsWebSearch(body)
+	// When Gemini is in quota cooldown and no other LLM can rewrite the
+	// snippets, searching only produces raw foreign text to paste — which
+	// breaks the persona. Skip it and let the short natural fallback answer.
+	if shouldSearch && c.geminiBlocked() && c.cfg.HMSAPIKey == "" && c.cfg.TokenHarborAPIKey == "" {
+		logger.Yellow("[Lunar Search] gemini em cooldown sem LLM alternativo, pulando busca")
+		shouldSearch = false
+	}
 	if shouldSearch {
 		logger.Yellow("[Lunar Search] searching for: %s", body)
 		// Live facts must not be answered from stale history that repeats an
@@ -1132,28 +1139,72 @@ func (c *Client) askLunarGemini(chatID, senderJID, senderName, body string, isDo
 }
 
 // searchFallbackReply turns raw search snippets into a short natural reply for
-// the cases where Gemini cannot run (e.g. 429 quota). It never invents facts.
+// the cases where Gemini cannot run (e.g. 429 quota). It never invents facts:
+// it strips the raw labels/URLs and drops non-Portuguese blocks, because the
+// search APIs frequently answer in English and pasting that verbatim is what
+// made Lunar look "surtada". If nothing readable is left it returns a short
+// honest line instead of dumping foreign text.
 func searchFallbackReply(facts []string) string {
-	var lines []string
+	var ptFacts []string
 	for _, block := range facts {
 		for _, line := range strings.Split(block, "\n") {
 			line = strings.TrimSpace(line)
 			if line == "" {
 				continue
 			}
-			if strings.HasPrefix(line, "-") || strings.HasPrefix(line, "Resumo da busca:") {
-				lines = append(lines, line)
+			line = strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(line), "-"))
+			line = strings.TrimSpace(strings.TrimPrefix(line, "Resumo da busca:"))
+			line = stripURLs(line)
+			if line == "" || looksEnglish(line) {
+				continue
+			}
+			ptFacts = append(ptFacts, line)
+		}
+	}
+	if len(ptFacts) == 0 {
+		// Nothing readable in pt-BR (usually an all-English search answer):
+		// stay in persona instead of pasting it.
+		return "ih, não consegui pegar essa informação agora, me pergunta de novo em uns minutinhos?"
+	}
+	if len(ptFacts) > 3 {
+		ptFacts = ptFacts[:3]
+	}
+	return "achei isso pra você:\n" + strings.Join(ptFacts, "\n")
+}
+
+// urlInTextRE matches bare http(s) URLs inside snippet text.
+var urlInTextRE = regexp.MustCompile(`\(?\s*https?://\S+\s*\)?`)
+
+// stripURLs removes links and squeezes the leftover whitespace, so fallback
+// replies never show raw source URLs.
+func stripURLs(s string) string {
+	s = urlInTextRE.ReplaceAllString(s, "")
+	s = strings.Join(strings.Fields(s), " ")
+	return strings.Trim(s, " \t()[]-:;,.")
+}
+
+// englishStopwords: two or more of these in one line mean the text is English.
+var englishStopwords = map[string]struct{}{
+	"the": {}, "and": {}, "of": {}, "is": {}, "are": {}, "was": {}, "were": {},
+	"that": {}, "with": {}, "for": {}, "this": {}, "from": {}, "has": {}, "have": {},
+	"will": {}, "sources": {}, "also": {}, "mention": {}, "released": {}, "which": {},
+	"their": {}, "been": {}, "they": {}, "into": {}, "about": {}, "more": {},
+}
+
+// looksEnglish reports whether a snippet line reads as English rather than
+// Portuguese, so English search answers are not pasted into the chat.
+func looksEnglish(s string) bool {
+	n := 0
+	for _, w := range strings.Fields(strings.ToLower(s)) {
+		w = strings.Trim(w, `.,:;!?"'()[]`)
+		if _, ok := englishStopwords[w]; ok {
+			n++
+			if n >= 2 {
+				return true
 			}
 		}
 	}
-	if len(lines) == 0 {
-		return "ih, não consegui pegar essa informação agora, me pergunta de novo em uns minutinhos?"
-	}
-	// Keep the answer tight: a summary plus up to three snippets.
-	if len(lines) > 4 {
-		lines = lines[:4]
-	}
-	return "achei isso pra você:\n" + strings.Join(lines, "\n")
+	return false
 }
 
 func (c *Client) AskGeminiWithMedia(prompt string, media []byte, mime string) (string, error) {
