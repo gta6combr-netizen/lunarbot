@@ -22,8 +22,9 @@ COPY --from=builder /app/lunarbot /app/lunarbot
 COPY config ./config
 COPY assets ./assets
 COPY public ./public
-COPY database ./database
-RUN mkdir -p /app/temp
+# database/ is not versioned (it holds the WhatsApp session and bot data).
+# Create it at build time so SQLite has somewhere to write.
+RUN mkdir -p /app/database /app/temp
 
 EXPOSE 8080
 CMD ["./lunarbot"]
