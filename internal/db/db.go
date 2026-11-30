@@ -76,12 +76,13 @@ func Open(dbDir string) (*DB, error) {
 		isPG = true
 	} else {
 		dbPath := filepath.Join(dbDir, "nyxbot.db")
-		dsn := fmt.Sprintf("file:%s?_pragma=journal_mode(WAL)&_pragma=busy_timeout(5000)&_pragma=foreign_keys(1)", dbPath)
+		dsn := fmt.Sprintf("file:%s?_pragma=journal_mode(WAL)&_pragma=busy_timeout(10000)&_pragma=foreign_keys(1)", dbPath)
 		conn, err = sql.Open("sqlite", dsn)
 		if err != nil {
 			return nil, err
 		}
-		conn.SetMaxOpenConns(1)
+		conn.SetMaxOpenConns(4)
+		conn.SetMaxIdleConns(4)
 	}
 
 	d := &DB{sql: conn, isPostgres: isPG}

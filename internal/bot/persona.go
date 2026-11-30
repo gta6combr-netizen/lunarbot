@@ -33,7 +33,16 @@ import (
 var lunarMentionRE = regexp.MustCompile(`(?i)\b(l[uv]n?[a40@*]r(\s*bot)?|lu[0o@]ar)\b`)
 
 var (
-	personaHTTP = &http.Client{Timeout: 20 * time.Second}
+	// Every queue worker may call Gemini at the same time. The default transport
+	// only keeps 2 idle conns per host, so bursts pay a fresh TLS handshake on
+	// most requests. Raise the pool ceiling so connections get reused.
+	personaHTTP = func() *http.Client {
+		t := http.DefaultTransport.(*http.Transport).Clone()
+		t.MaxIdleConns = 100
+		t.MaxIdleConnsPerHost = 32
+		t.IdleConnTimeout = 90 * time.Second
+		return &http.Client{Timeout: 20 * time.Second, Transport: t}
+	}()
 	// Ordered by availability measured against the live API: the first two
 	// answer consistently, Gemma 4 is next, and the 3.8/latest aliases sit last
 	// because they frequently return 503 under load.
@@ -47,6 +56,9 @@ var (
 	lunarContextTurns = 24   // janela curta no prompt: 150 turnos fazia Lunar imitar piadas velhas e repetir frases antigas. O banco segue guardando até lunarHistoryKeep.
 	lunarHistoryKeep  = 2000 // mensagens retidas no banco por conversa; o prompt só usa 24, o resto serve para .resumir e análise
 	lunarMemoryLimit  = 2000 // fatos retidos por usuário/grupo
+	// Only promptFactCap facts ever reach the prompt, so reading thousands per
+	// turn just burns DB round-trips and memory for nothing.
+	lunarMemoryReadCap = 200
 )
 
 // containsAny reports whether s contains any of the given substrings.
@@ -432,6 +444,9 @@ func (c *Client) extractAudioForGemini(evt *events.Message) ([]byte, string) {
 }
 
 func (c *Client) replyAsLunar(evt *events.Message, senderName, body string, isDono bool) (aiCmd string, aiArgs []string, aiQ string) {
+	defer func(t0 time.Time) {
+		logger.Cyan("[Perf] resposta da persona (IA) em %s", time.Since(t0))
+	}(time.Now())
 	chatID := evt.Info.Chat.String()
 	senderJID := evt.Info.Sender.ToNonAD().String()
 	if senderJID == "" {
@@ -686,18 +701,24 @@ func replyEchoesHistory(reply string, hist []struct{ Role, Text string }) bool {
 }
 
 func (c *Client) commandCatalog() string {
-	if c.registry == nil {
-		return ""
-	}
-	var items []string
-	for _, cmd := range c.registry.AllUnique() {
-		if cmd.Description != "" {
-			items = append(items, fmt.Sprintf(".%s (%s)", cmd.Name, cmd.Description))
-		} else {
-			items = append(items, "."+cmd.Name)
+	// The registry is fully populated before the client starts serving, so the
+	// catalog is stable. Caching avoids re-walking and re-sorting hundreds of
+	// commands on every single AI turn.
+	c.catalogOnce.Do(func() {
+		if c.registry == nil {
+			return
 		}
-	}
-	return strings.Join(items, ", ")
+		var items []string
+		for _, cmd := range c.registry.AllUnique() {
+			if cmd.Description != "" {
+				items = append(items, fmt.Sprintf(".%s (%s)", cmd.Name, cmd.Description))
+			} else {
+				items = append(items, "."+cmd.Name)
+			}
+		}
+		c.catalogStr = strings.Join(items, ", ")
+	})
+	return c.catalogStr
 }
 
 // classifyTone detects whether the incoming message is neutral/friendly.
@@ -795,8 +816,8 @@ func (c *Client) loadLunarContext(chatID, senderJID string) (hist []struct{ Role
 		}
 		hist = append(hist, struct{ Role, Text string }{Role: m.Role, Text: text})
 	}
-	allUserFacts := c.db.GetLunarMemories("user:"+senderJID, lunarMemoryLimit)
-	allChatFacts := c.db.GetLunarMemories("chat:"+chatID, lunarMemoryLimit)
+	allUserFacts := c.db.GetLunarMemories("user:"+senderJID, lunarMemoryReadCap)
+	allChatFacts := c.db.GetLunarMemories("chat:"+chatID, lunarMemoryReadCap)
 	// Most recent facts first; cap the prompt so the model context never blows up.
 	const promptFactCap = 120
 	if len(allUserFacts) > promptFactCap {
@@ -1020,11 +1041,16 @@ func (c *Client) askLunarGemini(chatID, senderJID, senderName, body string, isDo
 			"parts": []map[string]string{{"text": systemPrompt}},
 		},
 		"contents": contents,
-		"tools":    []map[string]any{{"google_search": map[string]any{}}},
 		"generationConfig": map[string]any{
 			"temperature":     0.85,
 			"maxOutputTokens": 2048,
 		},
+	}
+	// Grounding makes Gemini run a live Google search before answering, which
+	// adds seconds to every reply. Only attach it when the message actually
+	// needs fresh facts; plain conversation answers much faster without it.
+	if shouldSearch {
+		payload["tools"] = []map[string]any{{"google_search": map[string]any{}}}
 	}
 	reply, err := c.callGeminiREST(payload)
 	// If the model just regurgitated one of her own old lines, make one clean
@@ -1396,13 +1422,24 @@ func (c *Client) callGeminiModels(payload map[string]any) (string, error) {
 		return "", err
 	}
 
+	// Hard ceiling for the whole fallback chain. Without it, 5 models x 2
+	// attempts x 20s could leave a user waiting well over a minute. On budget
+	// exhaustion we bail to the static fallback instead of stalling forever.
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+
 	var lastErr error
 	for _, model := range lunarModels {
+		if ctx.Err() != nil {
+			lastErr = ctx.Err()
+			logger.Yellow("[Lunar Model] orçamento de tempo esgotado, abortando cadeia")
+			break
+		}
 		endpoint := fmt.Sprintf("https://generativelanguage.googleapis.com/v1beta/models/%s:generateContent?key=%s", model, url.QueryEscape(c.cfg.GeminiAPIKey))
 		var respBytes []byte
 		var status int
 		for attempt := 0; attempt < 2; attempt++ {
-			req, err := http.NewRequestWithContext(context.Background(), http.MethodPost, endpoint, bytes.NewReader(raw))
+			req, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, bytes.NewReader(raw))
 			if err != nil {
 				lastErr = err
 				break

@@ -73,6 +73,17 @@ type Client struct {
 
 	msgQueue chan *events.Message
 
+	// enqAt guarda o instante em que cada mensagem entrou na fila, para medir
+	// a latencia de espera. Fila cheia + pool ocupado e o sintoma classico de
+	// "o bot demora pra responder".
+	enqMu sync.Mutex
+	enqAt map[string]time.Time
+
+	// commandCatalog() walks and sorts the entire registry, and its output is
+	// pasted into every AI system prompt. Build it once, not per message.
+	catalogOnce sync.Once
+	catalogStr  string
+
 	restartFn func()
 }
 
@@ -119,6 +130,7 @@ func NewClient(cfg *config.Config, database *db.DB, reg *commands.Registry, useC
 		flood:      make(map[string][]time.Time),
 		repeat:     make(map[string]repeatTrack),
 		simi:       make(map[string]simiLast),
+		enqAt:      make(map[string]time.Time),
 		restartFn:  restartFn,
 	}
 	logger.Green("[Lunar Search] keys: gemini=%t tavily=%t serper=%t hms=%t",

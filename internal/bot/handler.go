@@ -308,6 +308,9 @@ func (c *Client) handleMessage(evt *events.Message) {
 	if c.seenMessage(evt.Info.ID) {
 		return
 	}
+	if waited := c.takeQueueDelay(evt.Info.ID); waited > 500*time.Millisecond {
+		logger.Yellow("[Perf] fila: %s esperou %s antes de ser processada", evt.Info.ID, waited)
+	}
 	chat := evt.Info.Chat
 	if chat.String() == "status@broadcast" || chat.Server == types.NewsletterServer {
 		return
@@ -607,6 +610,9 @@ func (c *Client) executeCommand(
 	args []string,
 	q, body string,
 ) {
+	defer func(t0 time.Time) {
+		logger.Cyan("[Perf] comando .%s executado em %s", cmdName, time.Since(t0))
+	}(time.Now())
 
 	ctx := &commands.Context{
 		Bot:          c,
