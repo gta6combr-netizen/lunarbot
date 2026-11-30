@@ -19,8 +19,22 @@ type ytMeta struct {
 	Title       string
 	Author      string
 	Duration    string
+	Views       string
 	Description string
 	ThumbURL    string
+}
+
+// formatViews turns 232917 into 232.917 (pt-BR thousands separator).
+func formatViews(n int64) string {
+	s := strconv.FormatInt(n, 10)
+	var b strings.Builder
+	for i, c := range s {
+		if i > 0 && (len(s)-i)%3 == 0 {
+			b.WriteByte('.')
+		}
+		b.WriteRune(c)
+	}
+	return b.String()
 }
 
 func fetchYouTubeMeta(videoID string) ytMeta {
@@ -59,6 +73,7 @@ func fetchYouTubeMeta(videoID string) ytMeta {
 			Title            string `json:"title"`
 			Author           string `json:"author"`
 			LengthSeconds    string `json:"lengthSeconds"`
+			ViewCount        string `json:"viewCount"`
 			ShortDescription string `json:"shortDescription"`
 		} `json:"videoDetails"`
 	}
@@ -74,6 +89,9 @@ func fetchYouTubeMeta(videoID string) ytMeta {
 		}
 		if sec, err := strconv.Atoi(pr.VideoDetails.LengthSeconds); err == nil && sec > 0 {
 			meta.Duration = fmt.Sprintf("%d:%02d", sec/60, sec%60)
+		}
+		if n, err := strconv.ParseInt(pr.VideoDetails.ViewCount, 10, 64); err == nil && n > 0 {
+			meta.Views = formatViews(n)
 		}
 	}
 
@@ -129,7 +147,7 @@ func downloadRapidAPIMP3(apiKey, videoID string) ([]byte, error) {
 	req.Header.Set("X-RapidAPI-Host", host)
 	req.Header.Set("User-Agent", "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36")
 
-	cl := &http.Client{Timeout: 90 * time.Second}
+	cl := &http.Client{Timeout: 20 * time.Second}
 	resp, err := cl.Do(req)
 	if err != nil {
 		return nil, err
@@ -171,78 +189,74 @@ func registerDownloads(r *Registry) {
 			}
 			ctx.React("🎵")
 
-			vid, err := extractOrSearchYouTubeID(ctx.Q)
-			if err != nil || vid == "" {
-				// HTML scrape can go stale; fall back to yt-dlp's own search.
-				if v, serr := SearchYouTubeIDViaYtDlp(ctx.Q); serr == nil && v != "" {
-					vid, err = v, nil
-				}
+			// Resolve the video id fast: URL regex hit, otherwise one search page.
+			vid := ""
+			if v, err := extractOrSearchYouTubeID(ctx.Q); err == nil && v != "" {
+				vid = v
 			}
 
-			var audio []byte
-			var meta ytMeta
-			if err == nil && vid != "" {
-				type audioRes struct {
-					data []byte
-					err  error
-				}
-				audioCh := make(chan audioRes, 1)
-				if ctx.Config.RapidAPIKey != "" {
-					go func() {
-						d, e := downloadRapidAPIMP3(ctx.Config.RapidAPIKey, vid)
-						audioCh <- audioRes{d, e}
-					}()
-				} else {
-					audioCh <- audioRes{nil, fmt.Errorf("no rapidapi key")}
-				}
-
-				meta = fetchYouTubeMeta(vid)
-				res := <-audioCh
-				if res.err == nil && len(res.data) > 0 {
-					audio = res.data
-				}
+			// Metadata and cover are fetched in parallel with the audio so the
+			// info card can go out while the song is still downloading.
+			type metaRes struct {
+				meta  ytMeta
+				thumb []byte
+			}
+			metaCh := make(chan metaRes, 1)
+			if vid != "" {
+				go func() {
+					m := fetchYouTubeMeta(vid)
+					t, _ := httpGetBytes(m.ThumbURL)
+					metaCh <- metaRes{m, t}
+				}()
+			} else {
+				metaCh <- metaRes{}
 			}
 
-			// Only send the cover once the audio is guaranteed, so a failed
-			// download never leaves the user with a cover and no song.
-			if len(audio) == 0 {
-				query := ctx.Q
-				if !strings.HasPrefix(query, "http") {
-					query = "ytsearch1:" + query
-				}
-				data, derr := FindAudioFromYtDlp(ctx.Config.RootDir, query)
-				if derr != nil {
-					return ctx.Reply("❌ Erro ao baixar: " + derr.Error())
-				}
-				audio = data
+			type audioRes struct {
+				data []byte
+				err  error
 			}
+			audioCh := make(chan audioRes, 1)
+			go func() {
+				d, e := fetchPlayAudio(ctx.Config.RootDir, ctx.Config.RapidAPIKey, vid, ctx.Q)
+				audioCh <- audioRes{d, e}
+			}()
 
-			if err == nil && vid != "" {
-				thumb, _ := httpGetBytes(meta.ThumbURL)
+			// Info card first, so something appears immediately.
+			if mr := <-metaCh; vid != "" {
 				ytURL := "https://youtu.be/" + vid
-
 				var capSB strings.Builder
-				capSB.WriteString(fmt.Sprintf("🎵 *%s*\n", meta.Title))
-				if meta.Author != "" {
-					capSB.WriteString(fmt.Sprintf("👤 *Canal:* %s\n", meta.Author))
+				capSB.WriteString(fmt.Sprintf("🎵 *%s*\n", mr.meta.Title))
+				if mr.meta.Duration != "" {
+					capSB.WriteString(fmt.Sprintf("⏱️ *Duração:* %s\n", mr.meta.Duration))
 				}
-				if meta.Duration != "" {
-					capSB.WriteString(fmt.Sprintf("⏱️ *Duração:* %s\n", meta.Duration))
+				if mr.meta.Author != "" {
+					capSB.WriteString(fmt.Sprintf("👤 *Canal:* %s\n", mr.meta.Author))
+				}
+				if mr.meta.Views != "" {
+					capSB.WriteString(fmt.Sprintf("👁️ *Views:* %s visualizações\n", mr.meta.Views))
 				}
 				capSB.WriteString(fmt.Sprintf("🔗 %s\n", ytURL))
-				if meta.Description != "" {
-					capSB.WriteString(fmt.Sprintf("\n📝 *Descrição:*\n%s\n", meta.Description))
+				if mr.meta.Description != "" {
+					capSB.WriteString(fmt.Sprintf("\n📝 *Descrição:*\n%s\n", mr.meta.Description))
 				}
-
-				if len(thumb) > 0 {
-					_ = ctx.SendImage(thumb, capSB.String())
+				if len(mr.thumb) > 0 {
+					_ = ctx.SendImage(mr.thumb, capSB.String())
 				} else {
 					_ = ctx.Reply(capSB.String())
 				}
 			}
 
-			_ = ctx.Reply("✅ Baixado! Mandando o áudio...")
-			return ctx.SendAudio(audio, false)
+			res := <-audioCh
+			if res.err != nil || len(res.data) == 0 {
+				msg := "falha ao baixar"
+				if res.err != nil {
+					msg = res.err.Error()
+				}
+				return ctx.Reply("❌ Erro ao baixar: " + msg)
+			}
+			_ = ctx.Reply("⏳ Preparando o áudio...")
+			return ctx.SendAudio(res.data, false)
 		},
 	})
 

@@ -1,11 +1,13 @@
 package commands
 
 import (
+	"context"
 	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -74,6 +76,151 @@ func FindAudioFromYtDlp(rootDir, query string) ([]byte, error) {
 			continue
 		}
 		lastErr = fmt.Errorf("player_client=%s: %v: %s", client, err, strings.TrimSpace(string(out)))
+	}
+	if lastErr == nil {
+		lastErr = fmt.Errorf("falha ao baixar áudio")
+	}
+	return nil, lastErr
+}
+
+// ---- .play audio cache ---------------------------------------------------
+//
+// Repeated .play of the same song is common in a group chat. Caching the last
+// downloads in memory turns the second request into an instant reply instead
+// of another yt-dlp run. Bounded by both item count and total bytes.
+
+var (
+	playCacheMu   sync.Mutex
+	playCacheBuf  = map[string][]byte{}
+	playCacheKeys []string
+	playCacheSize int
+)
+
+const (
+	playCacheMaxBytes = 64 << 20
+	playCacheMaxItems = 24
+	// playFetchBudget caps how long .play waits for audio before giving up, so
+	// a hung download never holds a queue worker for minutes.
+	playFetchBudget = 55 * time.Second
+	// rapidGracePeriod is how long RapidAPI may run alone before yt-dlp is
+	// started in parallel. Whichever answers first wins.
+	rapidGracePeriod = 10 * time.Second
+)
+
+func playCacheGet(key string) []byte {
+	if key == "" {
+		return nil
+	}
+	playCacheMu.Lock()
+	defer playCacheMu.Unlock()
+	return playCacheBuf[key]
+}
+
+func playCachePut(key string, data []byte) {
+	if key == "" || len(data) == 0 || len(data) > playCacheMaxBytes {
+		return
+	}
+	playCacheMu.Lock()
+	defer playCacheMu.Unlock()
+	if _, ok := playCacheBuf[key]; ok {
+		return
+	}
+	playCacheBuf[key] = data
+	playCacheKeys = append(playCacheKeys, key)
+	playCacheSize += len(data)
+	for len(playCacheKeys) > playCacheMaxItems || playCacheSize > playCacheMaxBytes {
+		old := playCacheKeys[0]
+		playCacheKeys = playCacheKeys[1:]
+		if b, ok := playCacheBuf[old]; ok {
+			delete(playCacheBuf, old)
+			playCacheSize -= len(b)
+		}
+	}
+}
+
+// fetchPlayAudio resolves the song bytes for .play, racing RapidAPI (when a
+// key is configured) against yt-dlp. When the video id is known, yt-dlp is
+// pointed straight at the watch URL so it does not repeat the YouTube search.
+func fetchPlayAudio(rootDir, rapidKey, vid, query string) ([]byte, error) {
+	cacheKey := "q:" + query
+	if vid != "" {
+		cacheKey = "v:" + vid
+	}
+	if b := playCacheGet(cacheKey); len(b) > 0 {
+		return b, nil
+	}
+
+	dlQuery := query
+	switch {
+	case vid != "":
+		dlQuery = "https://www.youtube.com/watch?v=" + vid
+	case !strings.HasPrefix(query, "http"):
+		dlQuery = "ytsearch1:" + query
+	}
+
+	ctx, cancel := context.WithTimeout(context.Background(), playFetchBudget)
+	defer cancel()
+
+	type audioRes struct {
+		data []byte
+		err  error
+	}
+	ch := make(chan audioRes, 2)
+
+	ytStarted := false
+	startYt := func() {
+		if ytStarted {
+			return
+		}
+		ytStarted = true
+		go func() {
+			d, e := FindAudioFromYtDlp(rootDir, dlQuery)
+			ch <- audioRes{d, e}
+		}()
+	}
+
+	pending := 0
+	if rapidKey != "" && vid != "" {
+		pending = 1
+		go func() {
+			d, e := downloadRapidAPIMP3(rapidKey, vid)
+			ch <- audioRes{d, e}
+		}()
+	} else {
+		startYt()
+		pending = 1
+	}
+
+	grace := time.NewTimer(rapidGracePeriod)
+	defer grace.Stop()
+
+	var lastErr error
+	for pending > 0 {
+		var timeout <-chan time.Time
+		if !ytStarted {
+			timeout = grace.C
+		}
+		select {
+		case r := <-ch:
+			pending--
+			if r.err == nil && len(r.data) > 0 {
+				playCachePut(cacheKey, r.data)
+				return r.data, nil
+			}
+			if r.err != nil {
+				lastErr = r.err
+			}
+			// RapidAPI failed early: fall back to yt-dlp immediately.
+			if !ytStarted {
+				startYt()
+				pending++
+			}
+		case <-timeout:
+			startYt()
+			pending++
+		case <-ctx.Done():
+			return nil, fmt.Errorf("tempo esgotado ao baixar o áudio")
+		}
 	}
 	if lastErr == nil {
 		lastErr = fmt.Errorf("falha ao baixar áudio")
