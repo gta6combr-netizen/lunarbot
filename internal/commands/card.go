@@ -853,30 +853,34 @@ func renderTextStickerFrames(rootDir, text string, bg, fg color.RGBA) ([][]byte,
 		return nil, fmt.Errorf("empty text")
 	}
 
-	// Revela palavra por palavra com pausa em cada uma: o texto entra devagar
-	// em vez de despejar caractere por caractere num piscar.
-	wordEnds := wordBoundaryCounts(lineRunes)
-	if len(wordEnds) == 0 {
-		wordEnds = []int{totalRunes}
+	// Revela letra por letra, devagar: cada caractere visível ganha alguns
+	// frames de pausa antes do próximo aparecer. Espaços são ignorados como
+	// passo próprio (não muda nada na tela) e entram junto com a letra seguinte.
+	letterEnds := letterBoundaryCounts(lineRunes)
+	if len(letterEnds) == 0 {
+		letterEnds = []int{totalRunes}
 	}
 	const (
-		maxWordSteps    = 7
-		framesPerWord   = 4
-		finalHoldFrames = 6
+		targetMaxFrames = 72 // ~7s a 10fps, dentro do limite de figurinha animada
+		framesPerLetter = 3  // 300ms por letra a 10fps: dá pra acompanhar letra a letra
+		finalHoldFrames = 8
 	)
-	wordStep := 1
-	if len(wordEnds) > maxWordSteps {
-		wordStep = (len(wordEnds) + maxWordSteps - 1) / maxWordSteps
+	budget := targetMaxFrames - finalHoldFrames
+	// Texto muito longo não cabe letra a letra sem estourar o limite: aí
+	// agrupa 2+ letras por passo, mantendo o ritmo lento.
+	lettersPerStep := 1
+	for (len(letterEnds)+lettersPerStep-1)/lettersPerStep*framesPerLetter > budget {
+		lettersPerStep++
 	}
 
 	var counts []int
-	for i := wordStep - 1; i < len(wordEnds); i += wordStep {
-		for k := 0; k < framesPerWord; k++ {
-			counts = append(counts, wordEnds[i])
+	for i := lettersPerStep - 1; i < len(letterEnds); i += lettersPerStep {
+		for k := 0; k < framesPerLetter; k++ {
+			counts = append(counts, letterEnds[i])
 		}
 	}
 	if last := counts[len(counts)-1]; last != totalRunes {
-		for k := 0; k < framesPerWord; k++ {
+		for k := 0; k < framesPerLetter; k++ {
 			counts = append(counts, totalRunes)
 		}
 	}
@@ -937,6 +941,24 @@ func wordBoundaryCounts(lines [][]rune) []int {
 			inWord = true
 		}
 		if inWord {
+			out = append(out, total)
+		}
+	}
+	return out
+}
+
+// letterBoundaryCounts devolve a contagem acumulada de runes após cada
+// caractere visível, somando todas as linhas. Espaços não viram passo próprio
+// para a animação revelar letra por letra sem frames parados no vazio.
+func letterBoundaryCounts(lines [][]rune) []int {
+	var out []int
+	total := 0
+	for _, lr := range lines {
+		for _, r := range lr {
+			total++
+			if unicode.IsSpace(r) {
+				continue
+			}
 			out = append(out, total)
 		}
 	}
