@@ -1,6 +1,7 @@
 package db
 
 import (
+	"strconv"
 	"testing"
 )
 
@@ -188,5 +189,77 @@ func TestBannedWords(t *testing.T) {
 	_ = d.RemoveBannedWord(gid, "palavrão")
 	if got := d.MatchBannedWord(gid, "PALAVRÃO"); got != "" {
 		t.Fatalf("removed word must stop matching, got %q", got)
+	}
+}
+
+func TestSpendCoinsNeverGoesNegative(t *testing.T) {
+	d, err := Open(t.TempDir())
+	if err != nil {
+		t.Fatalf("Open failed: %v", err)
+	}
+	defer d.Close()
+
+	jid := "5511999999999@s.whatsapp.net"
+	d.AddCoins(jid, 100)
+	if bal, ok := d.SpendCoins(jid, 60); !ok || bal != 40 {
+		t.Fatalf("spend 60 of 100: bal=%d ok=%v", bal, ok)
+	}
+	if _, ok := d.SpendCoins(jid, 100); ok {
+		t.Fatal("spending more than the balance must fail")
+	}
+	if got := d.GetUser(jid).Coins; got != 40 {
+		t.Fatalf("balance changed on failed spend: %d", got)
+	}
+}
+
+func TestAnimalCRUDAndGarticScores(t *testing.T) {
+	d, err := Open(t.TempDir())
+	if err != nil {
+		t.Fatalf("Open failed: %v", err)
+	}
+	defer d.Close()
+
+	owner := "5511888888888@s.whatsapp.net"
+	gid := "120363000000000000@g.us"
+	id, err := d.CreateAnimal(&Animal{
+		OwnerJID: owner, GroupID: gid, Kind: "horse", Name: "Pampa",
+		Level: 1, Energy: 100, Health: 100, Speed: 12, Strength: 6, Resistance: 10, BuyValue: 800,
+	})
+	if err != nil {
+		t.Fatalf("CreateAnimal: %v", err)
+	}
+	got := d.GetAnimal(strconv.FormatInt(id, 10), owner)
+	if got == nil || got.Name != "Pampa" || got.Kind != "horse" {
+		t.Fatalf("GetAnimal = %+v", got)
+	}
+	got.Level = 2
+	got.XP = 30
+	if err := d.UpdateAnimal(got); err != nil {
+		t.Fatalf("UpdateAnimal: %v", err)
+	}
+	if again := d.GetAnimal(strconv.FormatInt(id, 10), owner); again.Level != 2 || again.XP != 30 {
+		t.Fatalf("update not persisted: %+v", again)
+	}
+	if list := d.ListAnimals(owner, gid, "horse"); len(list) != 1 {
+		t.Fatalf("ListAnimals = %d", len(list))
+	}
+	if err := d.DeleteAnimal(strconv.FormatInt(id, 10), owner); err != nil {
+		t.Fatalf("DeleteAnimal: %v", err)
+	}
+	if d.GetAnimal(strconv.FormatInt(id, 10), owner) != nil {
+		t.Fatal("animal still present after delete")
+	}
+
+	d.AddGarticPoints(gid, owner, 10)
+	d.AddGarticPoints(gid, owner, 5)
+	top := d.GarticTop(gid, 10)
+	if len(top) != 1 || top[0].Points != 15 || top[0].Rounds != 2 {
+		t.Fatalf("GarticTop = %+v", top)
+	}
+
+	d.SetGameRecord("minado", "medio", owner, 30)
+	d.SetGameRecord("minado", "medio", owner, 10) // lower must not overwrite
+	if recs := d.TopGameRecords("minado", "medio", 5); len(recs) != 1 || recs[0].Score != 30 {
+		t.Fatalf("TopGameRecords = %+v", recs)
 	}
 }

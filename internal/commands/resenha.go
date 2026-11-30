@@ -72,10 +72,14 @@ func fetchKlipyGIF(apiKey, query string) []byte {
 			Data []struct {
 				File struct {
 					HD struct {
-						GIF struct{ URL string `json:"url"` } `json:"gif"`
+						GIF struct {
+							URL string `json:"url"`
+						} `json:"gif"`
 					} `json:"hd"`
 					MD struct {
-						GIF struct{ URL string `json:"url"` } `json:"gif"`
+						GIF struct {
+							URL string `json:"url"`
+						} `json:"gif"`
 					} `json:"md"`
 				} `json:"file"`
 			} `json:"data"`
@@ -98,7 +102,9 @@ func fetchKlipyGIF(apiKey, query string) []byte {
 	var res2 struct {
 		Results []struct {
 			MediaFormats struct {
-				GIF struct{ URL string `json:"url"` } `json:"gif"`
+				GIF struct {
+					URL string `json:"url"`
+				} `json:"gif"`
 			} `json:"media_formats"`
 		} `json:"results"`
 	}

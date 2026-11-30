@@ -253,6 +253,52 @@ func (d *DB) migrate() error {
 			word TEXT NOT NULL,
 			PRIMARY KEY (group_id, word)
 		);`,
+		// Campo minado persistido por jogador/grupo para continuar depois.
+		`CREATE TABLE IF NOT EXISTS minado_games (
+			group_id TEXT NOT NULL,
+			user_jid TEXT NOT NULL,
+			board TEXT NOT NULL,
+			revealed TEXT NOT NULL,
+			difficulty TEXT NOT NULL,
+			created_at BIGINT DEFAULT 0,
+			updated_at BIGINT DEFAULT 0,
+			PRIMARY KEY (group_id, user_jid)
+		);`,
+		// Cavalos e galos: um registro por animal comprado.
+		fmt.Sprintf(`CREATE TABLE IF NOT EXISTS animals (
+			id %s,
+			owner_jid TEXT NOT NULL,
+			group_id TEXT NOT NULL,
+			kind TEXT NOT NULL,
+			name TEXT NOT NULL,
+			level BIGINT DEFAULT 1,
+			xp BIGINT DEFAULT 0,
+			energy BIGINT DEFAULT 100,
+			health BIGINT DEFAULT 100,
+			speed BIGINT DEFAULT 0,
+			strength BIGINT DEFAULT 0,
+			resistance BIGINT DEFAULT 0,
+			buy_value BIGINT DEFAULT 0,
+			created_at BIGINT DEFAULT 0
+		);`, idCol),
+		`CREATE INDEX IF NOT EXISTS idx_animals_owner ON animals (owner_jid, group_id);`,
+		// Ranking do gartic por grupo.
+		`CREATE TABLE IF NOT EXISTS gartic_scores (
+			group_id TEXT NOT NULL,
+			user_jid TEXT NOT NULL,
+			points BIGINT DEFAULT 0,
+			rounds BIGINT DEFAULT 0,
+			PRIMARY KEY (group_id, user_jid)
+		);`,
+		// Recordes de jogos (campo minado, competições de animais).
+		`CREATE TABLE IF NOT EXISTS game_records (
+			game TEXT NOT NULL,
+			game_key TEXT NOT NULL,
+			user_jid TEXT NOT NULL,
+			score BIGINT DEFAULT 0,
+			created_at BIGINT DEFAULT 0,
+			PRIMARY KEY (game, game_key, user_jid)
+		);`,
 	}
 
 	for _, s := range stmts {
@@ -1231,6 +1277,235 @@ func (d *DB) GetLunarMemories(scopeID string, limit int) []string {
 		var f string
 		if rows.Scan(&f) == nil && f != "" {
 			out = append(out, f)
+		}
+	}
+	return out
+}
+
+// SpendCoins deducts amount only if the balance covers it. It is a single
+// conditional UPDATE so two concurrent charges cannot both pass the check.
+func (d *DB) SpendCoins(jid string, amount int64) (int64, bool) {
+	jid = normJID(jid)
+	if amount <= 0 {
+		return d.GetUser(jid).Coins, true
+	}
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	res, err := d.exec(`UPDATE users SET coins = coins - ? WHERE jid = ? AND coins >= ?`, amount, jid, amount)
+	if err != nil {
+		return 0, false
+	}
+	n, err := res.RowsAffected()
+	if err != nil || n == 0 {
+		return 0, false
+	}
+	var bal int64
+	_ = d.queryRow(`SELECT coins FROM users WHERE jid = ?`, jid).Scan(&bal)
+	return bal, true
+}
+
+// MinadoGame is one persisted campo-minado board.
+type MinadoGame struct {
+	GroupID    string
+	UserJID    string
+	Board      string
+	Revealed   string
+	Difficulty string
+	CreatedAt  int64
+	UpdatedAt  int64
+}
+
+func (d *DB) SaveMinadoGame(g *MinadoGame) error {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	_, err := d.exec(`INSERT INTO minado_games (group_id, user_jid, board, revealed, difficulty, created_at, updated_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?)
+		ON CONFLICT(group_id, user_jid) DO UPDATE SET
+			board=excluded.board, revealed=excluded.revealed,
+			difficulty=excluded.difficulty, updated_at=excluded.updated_at`,
+		g.GroupID, normJID(g.UserJID), g.Board, g.Revealed, g.Difficulty, g.CreatedAt, g.UpdatedAt)
+	return err
+}
+
+func (d *DB) GetMinadoGame(groupID, userJID string) *MinadoGame {
+	d.mu.RLock()
+	defer d.mu.RUnlock()
+	g := &MinadoGame{}
+	err := d.queryRow(`SELECT group_id, user_jid, board, revealed, difficulty, created_at, updated_at
+		FROM minado_games WHERE group_id = ? AND user_jid = ?`, groupID, normJID(userJID)).
+		Scan(&g.GroupID, &g.UserJID, &g.Board, &g.Revealed, &g.Difficulty, &g.CreatedAt, &g.UpdatedAt)
+	if err != nil {
+		return nil
+	}
+	return g
+}
+
+func (d *DB) DeleteMinadoGame(groupID, userJID string) error {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	_, err := d.exec(`DELETE FROM minado_games WHERE group_id = ? AND user_jid = ?`, groupID, normJID(userJID))
+	return err
+}
+
+// Animal is a horse or rooster owned by a player.
+type Animal struct {
+	ID         int64
+	OwnerJID   string
+	GroupID    string
+	Kind       string
+	Name       string
+	Level      int64
+	XP         int64
+	Energy     int64
+	Health     int64
+	Speed      int64
+	Strength   int64
+	Resistance int64
+	BuyValue   int64
+	CreatedAt  int64
+}
+
+func (d *DB) CreateAnimal(a *Animal) (int64, error) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if d.isPostgres {
+		var id int64
+		err := d.queryRow(`INSERT INTO animals (owner_jid, group_id, kind, name, level, xp, energy, health, speed, strength, resistance, buy_value, created_at)
+			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id`,
+			normJID(a.OwnerJID), a.GroupID, a.Kind, a.Name, a.Level, a.XP, a.Energy, a.Health,
+			a.Speed, a.Strength, a.Resistance, a.BuyValue, a.CreatedAt).Scan(&id)
+		return id, err
+	}
+	res, err := d.exec(`INSERT INTO animals (owner_jid, group_id, kind, name, level, xp, energy, health, speed, strength, resistance, buy_value, created_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		normJID(a.OwnerJID), a.GroupID, a.Kind, a.Name, a.Level, a.XP, a.Energy, a.Health,
+		a.Speed, a.Strength, a.Resistance, a.BuyValue, a.CreatedAt)
+	if err != nil {
+		return 0, err
+	}
+	return res.LastInsertId()
+}
+
+func scanAnimal(row interface{ Scan(...any) error }) *Animal {
+	a := &Animal{}
+	err := row.Scan(&a.ID, &a.OwnerJID, &a.GroupID, &a.Kind, &a.Name, &a.Level, &a.XP,
+		&a.Energy, &a.Health, &a.Speed, &a.Strength, &a.Resistance, &a.BuyValue, &a.CreatedAt)
+	if err != nil {
+		return nil
+	}
+	return a
+}
+
+const animalCols = `id, owner_jid, group_id, kind, name, level, xp, energy, health, speed, strength, resistance, buy_value, created_at`
+
+func (d *DB) ListAnimals(ownerJID, groupID, kind string) []*Animal {
+	d.mu.RLock()
+	defer d.mu.RUnlock()
+	rows, err := d.query(`SELECT `+animalCols+` FROM animals WHERE owner_jid = ? AND group_id = ? AND kind = ? ORDER BY level DESC, id ASC`,
+		normJID(ownerJID), groupID, kind)
+	if err != nil {
+		return nil
+	}
+	defer rows.Close()
+	var out []*Animal
+	for rows.Next() {
+		if a := scanAnimal(rows); a != nil {
+			out = append(out, a)
+		}
+	}
+	return out
+}
+
+func (d *DB) GetAnimal(id, ownerJID string) *Animal {
+	d.mu.RLock()
+	defer d.mu.RUnlock()
+	row := d.queryRow(`SELECT `+animalCols+` FROM animals WHERE id = ? AND owner_jid = ?`, id, normJID(ownerJID))
+	return scanAnimal(row)
+}
+
+func (d *DB) UpdateAnimal(a *Animal) error {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	_, err := d.exec(`UPDATE animals SET name=?, level=?, xp=?, energy=?, health=?, speed=?, strength=?, resistance=? WHERE id = ? AND owner_jid = ?`,
+		a.Name, a.Level, a.XP, a.Energy, a.Health, a.Speed, a.Strength, a.Resistance, a.ID, normJID(a.OwnerJID))
+	return err
+}
+
+func (d *DB) DeleteAnimal(id, ownerJID string) error {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	_, err := d.exec(`DELETE FROM animals WHERE id = ? AND owner_jid = ?`, id, normJID(ownerJID))
+	return err
+}
+
+// GarticScore is one player's accumulated gartic points in a group.
+type GarticScore struct {
+	UserJID string
+	Points  int64
+	Rounds  int64
+}
+
+func (d *DB) AddGarticPoints(groupID, userJID string, points int64) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	_, _ = d.exec(`INSERT INTO gartic_scores (group_id, user_jid, points, rounds) VALUES (?, ?, ?, 1)
+		ON CONFLICT(group_id, user_jid) DO UPDATE SET points = gartic_scores.points + excluded.points, rounds = gartic_scores.rounds + 1`,
+		groupID, normJID(userJID), points)
+}
+
+func (d *DB) GarticTop(groupID string, limit int) []*GarticScore {
+	if limit <= 0 || limit > 50 {
+		limit = 10
+	}
+	d.mu.RLock()
+	defer d.mu.RUnlock()
+	rows, err := d.query(`SELECT user_jid, points, rounds FROM gartic_scores WHERE group_id = ? ORDER BY points DESC LIMIT ?`, groupID, limit)
+	if err != nil {
+		return nil
+	}
+	defer rows.Close()
+	var out []*GarticScore
+	for rows.Next() {
+		s := &GarticScore{}
+		if rows.Scan(&s.UserJID, &s.Points, &s.Rounds) == nil {
+			out = append(out, s)
+		}
+	}
+	return out
+}
+
+// GameRecord keeps the best score per game/key/player.
+func (d *DB) SetGameRecord(game, key, userJID string, score int64) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	_, _ = d.exec(`INSERT INTO game_records (game, game_key, user_jid, score, created_at) VALUES (?, ?, ?, ?, ?)
+		ON CONFLICT(game, game_key, user_jid) DO UPDATE SET
+			score = CASE WHEN excluded.score > game_records.score THEN excluded.score ELSE game_records.score END,
+			created_at = CASE WHEN excluded.score > game_records.score THEN excluded.created_at ELSE game_records.created_at END`,
+		game, key, normJID(userJID), score, time.Now().UnixMilli())
+}
+
+type GameRecord struct {
+	UserJID string
+	Score   int64
+}
+
+func (d *DB) TopGameRecords(game, key string, limit int) []*GameRecord {
+	if limit <= 0 || limit > 50 {
+		limit = 10
+	}
+	d.mu.RLock()
+	defer d.mu.RUnlock()
+	rows, err := d.query(`SELECT user_jid, score FROM game_records WHERE game = ? AND game_key = ? ORDER BY score DESC LIMIT ?`, game, key, limit)
+	if err != nil {
+		return nil
+	}
+	defer rows.Close()
+	var out []*GameRecord
+	for rows.Next() {
+		r := &GameRecord{}
+		if rows.Scan(&r.UserJID, &r.Score) == nil {
+			out = append(out, r)
 		}
 	}
 	return out

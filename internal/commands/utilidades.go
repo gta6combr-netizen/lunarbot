@@ -1257,11 +1257,11 @@ func registerUtilidades(r *Registry) {
 				return ctx.Reply("❗ Informe um CNPJ válido (14 dígitos).")
 			}
 			var res struct {
-				RazaoSocial string `json:"razao_social"`
+				RazaoSocial  string `json:"razao_social"`
 				NomeFantasia string `json:"nome_fantasia"`
-				Situacao    string `json:"descricao_situacao_cadastral"`
-				Municipio   string `json:"municipio"`
-				UF          string `json:"uf"`
+				Situacao     string `json:"descricao_situacao_cadastral"`
+				Municipio    string `json:"municipio"`
+				UF           string `json:"uf"`
 			}
 			if err := httpGetJSON("https://brasilapi.com.br/api/cnpj/v1/"+cnpj, &res); err != nil || res.RazaoSocial == "" {
 				return ctx.Reply("❌ CNPJ não encontrado.")

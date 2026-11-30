@@ -18,9 +18,37 @@ import (
 )
 
 var (
-	linkRE  = regexp.MustCompile(`(?i)(https?://[^\s]+)|(www\.[^\s]+)|(wa\.me/[^\s]+)|(chat\.whatsapp\.com/[^\s]+)`)
-	atAllRE = regexp.MustCompile(`(?i)(?:^|\s)@(?:todos|all)\b`)
+	linkRE        = regexp.MustCompile(`(?i)(https?://[^\s]+)|(www\.[^\s]+)|(wa\.me/[^\s]+)|(chat\.whatsapp\.com/[^\s]+)`)
+	atAllRE       = regexp.MustCompile(`(?i)(?:^|\s)@(?:todos|all)\b`)
+	groupInviteRE = regexp.MustCompile(`(?i)chat\.whatsapp\.com/`)
 )
+
+// mediaGuard maps a message type to the group_feature that blocks it.
+func mediaGuard(m *waE2E.Message) (feature, label string) {
+	u := unwrapMsg(m)
+	if u == nil {
+		return "", ""
+	}
+	switch {
+	case u.ImageMessage != nil:
+		return "antiimg", "imagem"
+	case u.AudioMessage != nil:
+		return "antiaudio", "áudio"
+	case u.VideoMessage != nil:
+		return "antivideo", "vídeo"
+	case u.DocumentMessage != nil:
+		return "antidoc", "documento"
+	case u.StickerMessage != nil:
+		return "antisticker", "figurinha"
+	case u.ContactMessage != nil || u.ContactsArrayMessage != nil:
+		return "anticontato", "contato"
+	case u.ProductMessage != nil:
+		return "anticatalogo", "catálogo"
+	case u.LocationMessage != nil || u.LiveLocationMessage != nil:
+		return "antiloc", "localização"
+	}
+	return "", ""
+}
 
 func (c *Client) seenMessage(id string) bool {
 	if id == "" {
@@ -426,6 +454,34 @@ func (c *Client) handleMessage(evt *events.Message) {
 			return
 		}
 
+		// Media guards: delete the message when its type is blocked.
+		if feature, label := mediaGuard(evt.Message); feature != "" && c.db.GetGroupFeature(gid, feature) {
+			if isBotAdmin {
+				_ = c.DeleteMessage(chat, evt.Info.Sender, evt.Info.ID)
+			}
+			_ = c.SendText(chat, fmt.Sprintf("🚫 %s, %s não é permitido(a) neste grupo.", "@"+permSender.User, label), permSender.String())
+			return
+		}
+
+		// Group-invite links get their own guard.
+		if c.db.GetGroupFeature(gid, "antilinkgp") && groupInviteRE.MatchString(body) {
+			if isBotAdmin {
+				_ = c.DeleteMessage(chat, evt.Info.Sender, evt.Info.ID)
+			}
+			_ = c.SendText(chat, fmt.Sprintf("🔗 %s, convite de grupo não é permitido aqui.", "@"+permSender.User), permSender.String())
+			return
+		}
+
+		// Strict link filter: any link, plus a warning recorded.
+		if c.db.GetGroupFeature(gid, "antilinkhard") && hasLink(evt.Message, body) {
+			if isBotAdmin {
+				_ = c.DeleteMessage(chat, evt.Info.Sender, evt.Info.ID)
+			}
+			warns := c.db.AddWarn(gid, permSender.String(), "link com antilinkhard")
+			_ = c.SendText(chat, fmt.Sprintf("🔗 %s, links são proibidos aqui. Advertências: %d.", "@"+permSender.User, warns), permSender.String())
+			return
+		}
+
 		// Autoreply check
 		if body != "" {
 			lower := strings.ToLower(body)
@@ -446,6 +502,29 @@ func (c *Client) handleMessage(evt *events.Message) {
 				_ = c.SendText(chat, fmt.Sprintf("🚫 %s, essa palavra não é permitida aqui.", "@"+permSender.User), permSender.String())
 				return
 			}
+		}
+	}
+
+	// Akinator: a plain "sim"/"não"/"1"/"2"/"3" answers the active session.
+	if body != "" && !strings.HasPrefix(body, prefix) && !evt.Info.IsFromMe {
+		if reply, ok := commands.TryAkinatorAnswer(chat.String(), permSender.String(), body); ok {
+			_ = c.SendText(chat, reply)
+			return
+		}
+	}
+
+	// Gartic: a plain message from a participant can be a guess.
+	if isGroup && body != "" && !strings.HasPrefix(body, prefix) && !evt.Info.IsFromMe {
+		send := func(jid, text string) error {
+			j, err := types.ParseJID(jid)
+			if err != nil {
+				return err
+			}
+			return c.SendText(j, text)
+		}
+		if reply, ok := commands.GarticGuessHandler(chat.String(), permSender.String(), evt.Info.PushName, body, send); ok {
+			_ = c.SendText(chat, reply)
+			return
 		}
 	}
 

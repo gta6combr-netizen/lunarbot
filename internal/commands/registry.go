@@ -144,4 +144,11 @@ func RegisterAll(r *Registry) {
 	registerExtras(r)
 	registerResenha(r)
 	registerSimi(r)
+	registerMinado(r)
+	registerAkinator(r)
+	registerGartic(r)
+	registerProtecoes(r)
+	registerAnimais(r)
+	registerFotoIA(r)
+	registerIAProviders(r)
 }
