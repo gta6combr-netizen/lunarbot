@@ -150,6 +150,19 @@ func (d *DB) migrate() error {
 			married_at BIGINT DEFAULT 0,
 			created_at BIGINT DEFAULT 0
 		);`,
+		// Economia isolada por escopo: cada grupo (e cada PV) tem seu próprio
+		// saldo, XP, nível, vitórias e derrotas. O escopo é o chatID do chat.
+		`CREATE TABLE IF NOT EXISTS economy (
+			scope_id TEXT NOT NULL,
+			jid TEXT NOT NULL,
+			coins BIGINT DEFAULT 0,
+			xp BIGINT DEFAULT 0,
+			level BIGINT DEFAULT 1,
+			daily BIGINT DEFAULT 0,
+			wins BIGINT DEFAULT 0,
+			losses BIGINT DEFAULT 0,
+			PRIMARY KEY (scope_id, jid)
+		);`,
 		`CREATE TABLE IF NOT EXISTS donos (
 			jid TEXT PRIMARY KEY
 		);`,

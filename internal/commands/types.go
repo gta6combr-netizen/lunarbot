@@ -66,6 +66,9 @@ type Context struct {
 	Args         []string
 	Q            string
 	Body         string
+	// ScopeID is the chat this command runs in (group JID or PV counterpart).
+	// Economy (coins, XP, level, wins) is isolated per scope.
+	ScopeID string
 }
 
 func (c *Context) Reply(text string) error {

@@ -294,18 +294,18 @@ func registerMinado(r *Registry) {
 			hit, won := minadoReveal(b, idx)
 			if hit {
 				_ = ctx.DB.DeleteMinadoGame(ctx.From.String(), ctx.PermSender.String())
-				u := ctx.DB.GetUser(ctx.PermSender.String())
+				u := ctx.DB.GetScopedUser(ctx.ScopeID, ctx.PermSender.String())
 				u.Losses++
-				_ = ctx.DB.SaveUser(u)
+				_ = ctx.DB.SaveScopedUser(ctx.ScopeID, u)
 				return ctx.Reply("💥 *BOOM!* Você pisou numa mina.\n\n" + minadoRender(b) + "\nUse *" + ctx.Prefix + "minado* para jogar de novo.")
 			}
 			if won {
 				_ = ctx.DB.DeleteMinadoGame(ctx.From.String(), ctx.PermSender.String())
 				level := minadoLevels[b.Difficulty]
-				coins := ctx.DB.AddCoins(ctx.PermSender.String(), level.Reward)
-				u := ctx.DB.GetUser(ctx.PermSender.String())
+				coins := ctx.DB.AddScopedCoins(ctx.ScopeID, ctx.PermSender.String(), level.Reward)
+				u := ctx.DB.GetScopedUser(ctx.ScopeID, ctx.PermSender.String())
 				u.Wins++
-				_ = ctx.DB.SaveUser(u)
+				_ = ctx.DB.SaveScopedUser(ctx.ScopeID, u)
 				revealed, safe := minadoCounts(b)
 				ctx.DB.SetGameRecord("minado", b.Difficulty, ctx.PermSender.String(), int64(revealed))
 				return ctx.Reply(fmt.Sprintf("🏆 *VITÓRIA!* Você limpou o tabuleiro %s.\n+%d %s (saldo: %d)\nCasas seguras: %d/%d\n\n%s",

@@ -64,7 +64,7 @@ func renderMenuText(ctx *Context, filterCat string) string {
 		"adulto":          {"🔞", "ADULTO (+18)"},
 	}
 
-	u := ctx.DB.GetUser(ctx.Sender.String())
+	u := ctx.DB.GetScopedUser(ctx.ScopeID, ctx.Sender.String())
 	var sb strings.Builder
 	sb.WriteString(fmt.Sprintf("━━━〔 %s 〕━━━⬣\n", strings.ToUpper(ctx.Config.NomeDoBot)))
 	sb.WriteString(fmt.Sprintf("┃ 👤 Usuário: %s\n", ctx.PushName))
@@ -250,7 +250,7 @@ func registerUtilidades(r *Registry) {
 			if target.IsEmpty() {
 				target = ctx.Sender
 			}
-			u := ctx.DB.GetUser(target.String())
+			u := ctx.DB.GetScopedUser(ctx.ScopeID, target.String())
 			need := db.XPForLevel(u.Level, ctx.Config.Niveis.XpBase, ctx.Config.Niveis.Multiplicador)
 			spouseTxt := "Solteiro(a)"
 			if u.Spouse != "" {
@@ -277,7 +277,7 @@ func registerUtilidades(r *Registry) {
 	r.Register(&Command{
 		Name: "saldo", Aliases: []string{"coins", "carteira"}, Category: "utilidades", Description: "Consulta seu saldo",
 		Execute: func(ctx *Context) error {
-			u := ctx.DB.GetUser(ctx.Sender.String())
+			u := ctx.DB.GetScopedUser(ctx.ScopeID, ctx.Sender.String())
 			return ctx.Reply(fmt.Sprintf("%s Seu saldo: *%d %s*", ctx.Config.Moeda.Simbolo, u.Coins, ctx.Config.Moeda.Nome))
 		},
 	})
@@ -285,7 +285,7 @@ func registerUtilidades(r *Registry) {
 	r.Register(&Command{
 		Name: "daily", Category: "utilidades", Description: "Resgata recompensa diária",
 		Execute: func(ctx *Context) error {
-			u := ctx.DB.GetUser(ctx.Sender.String())
+			u := ctx.DB.GetScopedUser(ctx.ScopeID, ctx.Sender.String())
 			now := time.Now().UnixMilli()
 			cd := int64(24 * time.Hour / time.Millisecond)
 			if now-u.Daily < cd {
@@ -295,7 +295,7 @@ func registerUtilidades(r *Registry) {
 			reward := int64(randInt(int(ctx.Config.Moeda.DailyMin), int(ctx.Config.Moeda.DailyMax)))
 			u.Coins += reward
 			u.Daily = now
-			_ = ctx.DB.SaveUser(u)
+			_ = ctx.DB.SaveScopedUser(ctx.ScopeID, u)
 			return ctx.Reply(fmt.Sprintf("🎁 Você resgatou *%d %s* %s!\n💰 Novo saldo: *%d*", reward, ctx.Config.Moeda.Nome, ctx.Config.Moeda.Simbolo, u.Coins))
 		},
 	})
@@ -303,14 +303,14 @@ func registerUtilidades(r *Registry) {
 	r.Register(&Command{
 		Name: "level", Aliases: []string{"xp"}, Category: "utilidades", Description: "Mostra seu nível atual",
 		Execute: func(ctx *Context) error {
-			u := ctx.DB.GetUser(ctx.Sender.String())
+			u := ctx.DB.GetScopedUser(ctx.ScopeID, ctx.Sender.String())
 			need := db.XPForLevel(u.Level, ctx.Config.Niveis.XpBase, ctx.Config.Niveis.Multiplicador)
 			return ctx.Reply(fmt.Sprintf("⭐ Nível *%d* — XP: *%d / %d*", u.Level, u.XP, need))
 		},
 	})
 
 	runRank := func(ctx *Context, by string) error {
-		users := ctx.DB.TopUsers(by, 10)
+		users := ctx.DB.TopScopedUsers(ctx.ScopeID, by, 10)
 		if len(users) == 0 {
 			return ctx.Reply("📭 Ranking vazio.")
 		}
@@ -394,13 +394,13 @@ func registerUtilidades(r *Registry) {
 			if !ok {
 				return ctx.Reply("❗ Item inválido.")
 			}
-			u := ctx.DB.GetUser(ctx.Sender.String())
+			u := ctx.DB.GetScopedUser(ctx.ScopeID, ctx.Sender.String())
 			if u.Coins < it.price {
 				return ctx.Reply(fmt.Sprintf("❌ Saldo insuficiente! Precisa de *%d*.", it.price))
 			}
 			u.Coins -= it.price
 			u.Inventory = append(u.Inventory, it.name)
-			_ = ctx.DB.SaveUser(u)
+			_ = ctx.DB.SaveScopedUser(ctx.ScopeID, u)
 			if ctx.Args[0] == "4" {
 				_ = ctx.DB.AddPremium(ctx.Sender.String(), 1)
 			}
@@ -419,7 +419,7 @@ func registerUtilidades(r *Registry) {
 			}
 			workCooldown[key] = time.Now()
 			earned := int64(randInt(30, 95))
-			bal := ctx.DB.AddCoins(key, earned)
+			bal := ctx.DB.AddScopedCoins(ctx.ScopeID, key, earned)
 			jobs := []string{"fez freela de dev", "editou vídeo pro TikTok", "entregou açaí", "moderou o grupo", "vendeu figurinha rara"}
 			job := jobs[randInt(0, len(jobs)-1)]
 			cap := fmt.Sprintf("💼 Você %s e ganhou *+%d %s*!\n💰 Saldo: *%d*", job, earned, ctx.Config.Moeda.Simbolo, bal)
@@ -447,13 +447,13 @@ func registerUtilidades(r *Registry) {
 			if amount <= 0 {
 				return ctx.Reply("❗ Informe um valor válido.")
 			}
-			u := ctx.DB.GetUser(ctx.Sender.String())
+			u := ctx.DB.GetScopedUser(ctx.ScopeID, ctx.Sender.String())
 			if u.Coins < amount {
 				return ctx.Reply(fmt.Sprintf("❌ Saldo insuficiente! Você tem *%d*.", u.Coins))
 			}
 			u.Coins -= amount
-			_ = ctx.DB.SaveUser(u)
-			ctx.DB.AddCoins(target.String(), amount)
+			_ = ctx.DB.SaveScopedUser(ctx.ScopeID, u)
+			ctx.DB.AddScopedCoins(ctx.ScopeID, target.String(), amount)
 			return ctx.Bot.SendText(ctx.From, fmt.Sprintf("💸 %s transferiu *%d %s* para %s!", mentionTag(ctx.Sender), amount, ctx.Config.Moeda.Simbolo, mentionTag(target)), ctx.Sender.String(), target.String())
 		},
 	})

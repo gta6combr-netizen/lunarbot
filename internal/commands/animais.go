@@ -153,7 +153,7 @@ func registerAnimais(r *Registry) {
 				if len(owned) >= animalMaxPerKind {
 					return ctx.Reply(fmt.Sprintf("❗ Você já tem %d %s. Venda algum antes de comprar outro.", animalMaxPerKind, plural))
 				}
-				bal, ok := ctx.DB.SpendCoins(ctx.PermSender.String(), entry.Price)
+				bal, ok := ctx.DB.SpendScopedCoins(ctx.ScopeID, ctx.PermSender.String(), entry.Price)
 				if !ok {
 					return ctx.Reply(fmt.Sprintf("💸 Saldo insuficiente. O %s custa *%d %s*.", singular, entry.Price, ctx.Config.Moeda.Simbolo))
 				}
@@ -166,7 +166,7 @@ func registerAnimais(r *Registry) {
 				id, err := ctx.DB.CreateAnimal(a)
 				if err != nil {
 					// Refund if the insert failed.
-					ctx.DB.AddCoins(ctx.PermSender.String(), entry.Price)
+					ctx.DB.AddScopedCoins(ctx.ScopeID, ctx.PermSender.String(), entry.Price)
 					return ctx.Reply("❌ Não consegui registrar o animal: " + err.Error())
 				}
 				return ctx.Reply(fmt.Sprintf("🎉 Você comprou *%s* (#%d) por %d %s.\nSaldo: %d %s.\nVeja com *.%s %d*.",
@@ -226,7 +226,7 @@ func registerAnimais(r *Registry) {
 				if a.Energy < 15 {
 					return ctx.Reply("😴 Seu " + singular + " está sem energia. Alimente com *." + "alimentar" + singular + " " + strconv.FormatInt(a.ID, 10) + "*.")
 				}
-				if _, ok := ctx.DB.SpendCoins(ctx.PermSender.String(), animalTrainCost); !ok {
+				if _, ok := ctx.DB.SpendScopedCoins(ctx.ScopeID, ctx.PermSender.String(), animalTrainCost); !ok {
 					return ctx.Reply(fmt.Sprintf("💸 Treino custa *%d %s* e seu saldo não cobre.", animalTrainCost, ctx.Config.Moeda.Simbolo))
 				}
 				a.XP += 25
@@ -259,7 +259,7 @@ func registerAnimais(r *Registry) {
 				if !ok {
 					return nil
 				}
-				if _, ok := ctx.DB.SpendCoins(ctx.PermSender.String(), animalFeedCost); !ok {
+				if _, ok := ctx.DB.SpendScopedCoins(ctx.ScopeID, ctx.PermSender.String(), animalFeedCost); !ok {
 					return ctx.Reply(fmt.Sprintf("💸 Alimentar custa *%d %s* e seu saldo não cobre.", animalFeedCost, ctx.Config.Moeda.Simbolo))
 				}
 				a.Energy += 30
@@ -289,7 +289,7 @@ func registerAnimais(r *Registry) {
 				if err := ctx.DB.DeleteAnimal(strconv.FormatInt(a.ID, 10), ctx.PermSender.String()); err != nil {
 					return ctx.Reply("❌ Não consegui vender: " + err.Error())
 				}
-				bal := ctx.DB.AddCoins(ctx.PermSender.String(), value)
+				bal := ctx.DB.AddScopedCoins(ctx.ScopeID, ctx.PermSender.String(), value)
 				return ctx.Reply(fmt.Sprintf("💸 Você vendeu *#%d %s* por *%d %s*.\nSaldo: %d %s.",
 					a.ID, a.Name, value, ctx.Config.Moeda.Simbolo, bal, ctx.Config.Moeda.Simbolo))
 			},
@@ -314,7 +314,7 @@ func registerAnimais(r *Registry) {
 				if a.Energy < 20 {
 					return ctx.Reply("😴 Energia baixa. Alimente antes de competir.")
 				}
-				if _, ok := ctx.DB.SpendCoins(ctx.PermSender.String(), animalCompeteCost); !ok {
+				if _, ok := ctx.DB.SpendScopedCoins(ctx.ScopeID, ctx.PermSender.String(), animalCompeteCost); !ok {
 					return ctx.Reply(fmt.Sprintf("💸 A inscrição custa *%d %s*.", animalCompeteCost, ctx.Config.Moeda.Simbolo))
 				}
 				a.Energy -= 20
@@ -332,7 +332,7 @@ func registerAnimais(r *Registry) {
 				}
 				_ = ctx.DB.UpdateAnimal(a)
 				if score >= threshold {
-					bal := ctx.DB.AddCoins(ctx.PermSender.String(), animalCompetePrize)
+					bal := ctx.DB.AddScopedCoins(ctx.ScopeID, ctx.PermSender.String(), animalCompetePrize)
 					ctx.DB.SetGameRecord("animal_"+k, "competicao", ctx.PermSender.String(), score)
 					return ctx.Reply(fmt.Sprintf("🏆 *#%d %s* venceu a competição! Score %d (meta %d).\n+%d %s — saldo: %d %s.",
 						a.ID, a.Name, score, threshold, animalCompetePrize, ctx.Config.Moeda.Simbolo, bal, ctx.Config.Moeda.Simbolo))

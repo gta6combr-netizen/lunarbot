@@ -82,7 +82,7 @@ func registerJogos(r *Registry) {
 					bet = v
 				}
 			}
-			u := ctx.DB.GetUser(ctx.Sender.String())
+			u := ctx.DB.GetScopedUser(ctx.ScopeID, ctx.Sender.String())
 			if u.Coins < bet {
 				cap := fmt.Sprintf("❌ Saldo insuficiente! Você tem *%d*.", u.Coins)
 				img, err := renderGameCard("CASSINO SLOT", "Saldo insuficiente", []string{fmt.Sprintf("Você tem %d %s (aposta mínima: %d).", u.Coins, ctx.Config.Moeda.Simbolo, bet)}, colRose)
@@ -125,7 +125,7 @@ func registerJogos(r *Registry) {
 			if u.Coins < 0 {
 				u.Coins = 0
 			}
-			_ = ctx.DB.SaveUser(u)
+			_ = ctx.DB.SaveScopedUser(ctx.ScopeID, u)
 			cap := fmt.Sprintf("[ %s | %s | %s ]\n\n%s\n💰 Saldo: *%d*", a, b, c, msg, u.Coins)
 			img, err := renderGameCard("CASSINO SLOT", fmt.Sprintf("[ %s | %s | %s ]", names[ia], names[ib], names[ic]), []string{msg, fmt.Sprintf("Saldo atual: %d %s", u.Coins, ctx.Config.Moeda.Simbolo)}, accent)
 			return sendCard(ctx, img, err, cap)
@@ -157,7 +157,7 @@ func registerJogos(r *Registry) {
 				gameMu.Lock()
 				delete(adivinhaAns, chat)
 				gameMu.Unlock()
-				ctx.DB.AddCoins(ctx.Sender.String(), 50)
+				ctx.DB.AddScopedCoins(ctx.ScopeID, ctx.Sender.String(), 50)
 				cap := fmt.Sprintf("🎉 *ACERTOU!* Era *%d*! Você ganhou *+50 %s*!", target, ctx.Config.Moeda.Simbolo)
 				img, err := renderGameCard("ADIVINHA", fmt.Sprintf("Acertou! Era %d", target), []string{"Recompensa: +50 " + ctx.Config.Moeda.Simbolo}, colEmerald)
 				return sendCard(ctx, img, err, cap)
@@ -194,7 +194,7 @@ func registerJogos(r *Registry) {
 				gameMu.Lock()
 				delete(mathAns, chat)
 				gameMu.Unlock()
-				ctx.DB.AddCoins(ctx.Sender.String(), 30)
+				ctx.DB.AddScopedCoins(ctx.ScopeID, ctx.Sender.String(), 30)
 				cap := fmt.Sprintf("✅ Correto! *+30 %s*", ctx.Config.Moeda.Simbolo)
 				img, err := renderGameCard("MATH QUIZ", fmt.Sprintf("Correto! Resposta: %d", ans), []string{"+30 " + ctx.Config.Moeda.Simbolo}, colEmerald)
 				return sendCard(ctx, img, err, cap)
@@ -230,7 +230,7 @@ func registerJogos(r *Registry) {
 				gameMu.Lock()
 				delete(anagramAns, chat)
 				gameMu.Unlock()
-				ctx.DB.AddCoins(ctx.Sender.String(), 40)
+				ctx.DB.AddScopedCoins(ctx.ScopeID, ctx.Sender.String(), 40)
 				cap := fmt.Sprintf("🎉 Acertou! Era *%s* (+40 %s)", ans, ctx.Config.Moeda.Simbolo)
 				img, err := renderGameCard("ANAGRAMA", "Acertou: "+ans, []string{"+40 " + ctx.Config.Moeda.Simbolo}, colEmerald)
 				return sendCard(ctx, img, err, cap)
@@ -269,7 +269,7 @@ func registerJogos(r *Registry) {
 			mask, used := forcaMaskAndUsed(st.Word, st.Guessed)
 			if !strings.Contains(disp, "_") {
 				delete(forcaState, chat)
-				ctx.DB.AddCoins(ctx.Sender.String(), 60)
+				ctx.DB.AddScopedCoins(ctx.ScopeID, ctx.Sender.String(), 60)
 				img, err := renderForcaCard(mask, st.Errors, 6, used, "VOCÊ VENCEU! +60 "+ctx.Config.Moeda.Simbolo)
 				return sendCard(ctx, img, err, "🎉 *VOCÊ VENCEU!*\n"+disp+"\n+60 "+ctx.Config.Moeda.Simbolo)
 			}
@@ -311,7 +311,7 @@ func registerJogos(r *Registry) {
 	r.Register(&Command{
 		Name: "rpgstat", Category: "jogos", Description: "Mostra atributos RPG do usuário",
 		Execute: func(ctx *Context) error {
-			u := ctx.DB.GetUser(ctx.Sender.String())
+			u := ctx.DB.GetScopedUser(ctx.ScopeID, ctx.Sender.String())
 			atk := 10 + u.Level*3
 			def := 8 + u.Level*2
 			hp := 100 + u.Level*20
@@ -389,7 +389,7 @@ func registerJogos(r *Registry) {
 				bCopy := g.Board
 				p1, p2 := shortJID(g.Player1), shortJID(g.Player2)
 				delete(velhaGames, chat)
-				ctx.DB.AddCoins(senderStr, 50)
+				ctx.DB.AddScopedCoins(ctx.ScopeID, senderStr, 50)
 				img, err := renderVelhaCard(bCopy, fmt.Sprintf("VITÓRIA DE %s! (+50 %s)", mark, ctx.Config.Moeda.Simbolo), p1, p2)
 				return sendCard(ctx, img, err, "🏆 *VITÓRIA!*\n"+board)
 			}
@@ -456,7 +456,7 @@ func registerJogos(r *Registry) {
 			} else if (choice == "pedra" && botChoice == "tesoura") ||
 				(choice == "papel" && botChoice == "pedra") ||
 				(choice == "tesoura" && botChoice == "papel") {
-				ctx.DB.AddCoins(ctx.Sender.String(), 25)
+				ctx.DB.AddScopedCoins(ctx.ScopeID, ctx.Sender.String(), 25)
 				result = fmt.Sprintf("Você venceu! +25 %s", ctx.Config.Moeda.Simbolo)
 				accent = colEmerald
 			} else {

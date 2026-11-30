@@ -142,7 +142,7 @@ func registerExtras(r *Registry) {
 			if senderPN.String() == targetPN.String() {
 				return ctx.Reply("❗ Marque outra pessoa para pedir em casamento.")
 			}
-			u1 := ctx.DB.GetUser(senderPN.String())
+			u1 := ctx.DB.GetScopedUser(ctx.ScopeID, senderPN.String())
 			if u1.Spouse != "" {
 				return ctx.Reply("💍 Você já está casado(a)!")
 			}
@@ -156,13 +156,13 @@ func registerExtras(r *Registry) {
 					}
 					now := time.Now().UnixMilli()
 					botJIDStr := botID.String()
-					uBot := ctx.DB.GetUser(botJIDStr)
+					uBot := ctx.DB.GetScopedUser(ctx.ScopeID, botJIDStr)
 					u1.Spouse = botJIDStr
 					u1.MarriedAt = now
 					uBot.Spouse = senderPN.String()
 					uBot.MarriedAt = now
-					_ = ctx.DB.SaveUser(u1)
-					_ = ctx.DB.SaveUser(uBot)
+					_ = ctx.DB.SaveScopedUser(ctx.ScopeID, u1)
+					_ = ctx.DB.SaveScopedUser(ctx.ScopeID, uBot)
 					img, err := renderCasamentoCard(ctx.Config.RootDir, "@"+senderPN.User, "@"+botID.User, 100, fetchAvatar(ctx, senderPN), fetchAvatar(ctx, botID))
 					cap := fmt.Sprintf("💖 *ACEITO SIM, MEU DONO!*\n%s & %s oficializaram o casamento! 💍", mentionTag(senderPN), mentionTag(botID))
 					if err := sendCard(ctx, img, err, cap, senderPN.String(), botJIDStr); err != nil {
@@ -205,14 +205,14 @@ func registerExtras(r *Registry) {
 			}
 			_ = matchedKey
 			now := time.Now().UnixMilli()
-			u1 := ctx.DB.GetUser(from)
-			u2 := ctx.DB.GetUser(senderPN.String())
+			u1 := ctx.DB.GetScopedUser(ctx.ScopeID, from)
+			u2 := ctx.DB.GetScopedUser(ctx.ScopeID, senderPN.String())
 			u1.Spouse = senderPN.String()
 			u1.MarriedAt = now
 			u2.Spouse = from
 			u2.MarriedAt = now
-			_ = ctx.DB.SaveUser(u1)
-			_ = ctx.DB.SaveUser(u2)
+			_ = ctx.DB.SaveScopedUser(ctx.ScopeID, u1)
+			_ = ctx.DB.SaveScopedUser(ctx.ScopeID, u2)
 			fromJID, _ := types.ParseJID(from)
 			img, err := renderCasamentoCard(ctx.Config.RootDir, "@"+fromJID.User, "@"+senderPN.User, 100, fetchAvatar(ctx, fromJID), fetchAvatar(ctx, senderPN))
 			cap := fmt.Sprintf("💖 *FELICIDADES AOS NOIVOS!*\n%s & %s oficializaram o casamento! 💍", mentionTag(fromJID), mentionTag(senderPN))
@@ -228,17 +228,17 @@ func registerExtras(r *Registry) {
 	r.Register(&Command{
 		Name: "divorcio", Aliases: []string{"divórcio", "separar"}, Category: "resenha", Description: "Encerra o casamento atual",
 		Execute: func(ctx *Context) error {
-			u := ctx.DB.GetUser(ctx.Sender.String())
+			u := ctx.DB.GetScopedUser(ctx.ScopeID, ctx.Sender.String())
 			if u.Spouse == "" {
 				return ctx.Reply("❌ Você não está casado(a).")
 			}
-			ex := ctx.DB.GetUser(u.Spouse)
+			ex := ctx.DB.GetScopedUser(ctx.ScopeID, u.Spouse)
 			ex.Spouse = ""
 			ex.MarriedAt = 0
 			u.Spouse = ""
 			u.MarriedAt = 0
-			_ = ctx.DB.SaveUser(ex)
-			_ = ctx.DB.SaveUser(u)
+			_ = ctx.DB.SaveScopedUser(ctx.ScopeID, ex)
+			_ = ctx.DB.SaveScopedUser(ctx.ScopeID, u)
 			return ctx.Reply("💔 Divórcio concluído.")
 		},
 	})

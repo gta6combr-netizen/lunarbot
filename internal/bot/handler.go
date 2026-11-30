@@ -540,7 +540,7 @@ func (c *Client) handleMessage(evt *events.Message) {
 			}
 		}
 		if body != "" {
-			c.db.AddXP(permSender.String(), c.cfg.Moeda.XpPorMensagem, c.cfg.Niveis.XpBase, c.cfg.Niveis.Multiplicador)
+			c.db.AddScopedXP(chat.String(), permSender.String(), c.cfg.Moeda.XpPorMensagem, c.cfg.Niveis.XpBase, c.cfg.Niveis.Multiplicador)
 		}
 		if c.isLunarTriggered(evt, body) {
 			if isGroup && !isDono && !isVip && !c.db.IsGroupActive(chat.String()) {
@@ -639,6 +639,7 @@ func (c *Client) executeCommand(
 		Args:         args,
 		Q:            q,
 		Body:         body,
+		ScopeID:      chat.String(),
 	}
 
 	// Group active (aluguel) check
@@ -661,7 +662,7 @@ func (c *Client) executeCommand(
 
 	logger.Command(evt.Info.PushName, groupName, prefix+cmdName, isGroup)
 
-	leveled, newLvl := c.db.AddXP(permSender.String(), c.cfg.Moeda.XpPorComando, c.cfg.Niveis.XpBase, c.cfg.Niveis.Multiplicador)
+	leveled, newLvl := c.db.AddScopedXP(chat.String(), permSender.String(), c.cfg.Moeda.XpPorComando, c.cfg.Niveis.XpBase, c.cfg.Niveis.Multiplicador)
 	if leveled {
 		_ = ctx.Reply(fmt.Sprintf("✨ Você subiu para o nível *%d*!", newLvl))
 	}

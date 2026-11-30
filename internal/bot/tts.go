@@ -9,10 +9,10 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"nyxbot-go/internal/logger"
 	"os"
 	"os/exec"
 	"path/filepath"
-	"nyxbot-go/internal/logger"
 	"strings"
 	"time"
 )
