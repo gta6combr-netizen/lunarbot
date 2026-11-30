@@ -664,23 +664,21 @@ func registerMidias(r *Registry) {
 			ctx.React("🔊")
 
 			if kind == "video" {
-				// Figurinha animada: pega os primeiros 10s (limite do WhatsApp) e
-				// o próprio webp roda em loop no celular.
-				// Prioridade: manter 30fps. Primeiro reduz tamanho/qualidade;
-				// só cai o fps se nem no menor tamanho couber no limite.
+				// Figurinha animada: 20s rodando em loop no celular.
+				// Fixa 20fps e só reduz tamanho/qualidade até caber no limite.
 				attempts := []struct {
 					width int
 					fps   int
 					qv    int
 				}{
-					{width: 320, fps: 30, qv: 40},
-					{width: 288, fps: 30, qv: 34},
-					{width: 256, fps: 30, qv: 28},
-					{width: 224, fps: 30, qv: 24},
-					{width: 192, fps: 30, qv: 20},
-					{width: 160, fps: 30, qv: 16},
-					{width: 160, fps: 24, qv: 16},
-					{width: 144, fps: 20, qv: 14},
+					{width: 320, fps: 20, qv: 42},
+					{width: 288, fps: 20, qv: 36},
+					{width: 256, fps: 20, qv: 30},
+					{width: 224, fps: 20, qv: 26},
+					{width: 192, fps: 20, qv: 22},
+					{width: 160, fps: 20, qv: 18},
+					{width: 144, fps: 20, qv: 16},
+					{width: 128, fps: 20, qv: 14},
 				}
 				crop := detectCrop(ctx, data, "mp4")
 				var webp []byte
@@ -690,7 +688,7 @@ func registerMidias(r *Registry) {
 						filter = crop + "," + filter
 					}
 					out, err := runFFmpeg(ctx, data, "mp4", "webp", []string{
-						"-t", "10",
+						"-t", "20",
 						"-vf", filter,
 						"-vcodec", "libwebp", "-lossless", "0", "-compression_level", "2",
 						"-q:v", fmt.Sprintf("%d", a.qv), "-loop", "0", "-an",
@@ -706,7 +704,7 @@ func registerMidias(r *Registry) {
 				if len(webp) > 480*1024 {
 					return ctx.Reply("❌ Vídeo pesado demais para figurinha (passou de 500KB). Manda um trecho mais curto.")
 				}
-				ogg, err := runFFmpeg(ctx, data, "mp4", "ogg", []string{"-t", "30", "-vn", "-c:a", "libopus", "-b:a", "48k", "-ac", "1", "-ar", "48000"})
+				ogg, err := runFFmpeg(ctx, data, "mp4", "ogg", []string{"-t", "20", "-vn", "-c:a", "libopus", "-b:a", "48k", "-ac", "1", "-ar", "48000"})
 				if err != nil {
 					_ = ctx.SendSticker(webp)
 					return ctx.Reply("⚠️ Figurinha enviada sem áudio (o vídeo não possui faixa de áudio válida).")
