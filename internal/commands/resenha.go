@@ -5,6 +5,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 
 	"nyxbot-go/internal/config"
@@ -74,18 +75,29 @@ func runZoeiraRank(ctx *Context, emoji, title, statLabel string) error {
 	}
 	var sb strings.Builder
 	sb.WriteString(fmt.Sprintf("%s *%s DO GRUPO*\n\n", emoji, strings.ToUpper(title)))
-	var entries []rankEntry
-	var mentions []string
 	limit := 5
 	if len(shuffled) < limit {
 		limit = len(shuffled)
 	}
+	// Sorteia os sorteados e só depois ordena pela porcentagem: quem tirou a
+	// maior nota tem de aparecer em primeiro, senão o ranking não faz sentido.
+	type scored struct {
+		p   types.GroupParticipant
+		pct int
+	}
+	picked := make([]scored, 0, limit)
 	for i := 0; i < limit; i++ {
-		p := shuffled[i]
-		pct := randInt(50, 100)
-		stat := fmt.Sprintf("%d%%", pct)
+		picked = append(picked, scored{p: shuffled[i], pct: randInt(50, 100)})
+	}
+	sort.SliceStable(picked, func(a, b int) bool { return picked[a].pct > picked[b].pct })
+
+	var entries []rankEntry
+	var mentions []string
+	for i, sc := range picked {
+		p := sc.p
+		stat := fmt.Sprintf("%d%%", sc.pct)
 		if statLabel != "" {
-			stat = fmt.Sprintf("%d%% %s", pct, statLabel)
+			stat = fmt.Sprintf("%d%% %s", sc.pct, statLabel)
 		}
 		mentions = append(mentions, p.JID.String())
 		sb.WriteString(fmt.Sprintf("%d. %s — *%s*\n", i+1, mentionTag(p.JID), stat))
