@@ -131,6 +131,18 @@ func (d *DB) AddScopedXP(scope, jid string, amount int64, base int64, mult float
 	return leveled, u.Level
 }
 
+// SetScopedLevel forces a level within one scope and zeroes the XP, so the
+// next level-up counts from scratch. Backs the owner-only .darnivel command.
+func (d *DB) SetScopedLevel(scope, jid string, level int64) {
+	if level < 1 {
+		level = 1
+	}
+	u := d.GetScopedUser(scope, jid)
+	u.Level = level
+	u.XP = 0
+	_ = d.SaveScopedUser(scope, u)
+}
+
 // TopScopedUsers lists the ranking for one scope only.
 func (d *DB) TopScopedUsers(scope, orderBy string, limit int) []*User {
 	if orderBy != "coins" && orderBy != "level" && orderBy != "wins" {

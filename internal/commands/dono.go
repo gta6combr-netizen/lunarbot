@@ -309,4 +309,89 @@ func registerDono(r *Registry) {
 			return nil
 		},
 	})
+
+	r.Register(&Command{
+		Name: "darmoeda", Aliases: []string{"darcoins", "addmoeda", "addcoins", "givecoins"}, Category: "dono", Dono: true,
+		Description: "Dá LunarCoins pra você ou pra alguém marcado (.darmoeda 1000 [@alguém])",
+		NoCooldown:  true,
+		Execute: func(ctx *Context) error {
+			amount, ok := parseGiveAmount(ctx)
+			if !ok || amount <= 0 || amount > 1_000_000_000 {
+				return ctx.Reply("❗ Use `.darmoeda <quantia> [@alguém]` — sem marcar, cai em você.")
+			}
+			target := resolveGiveTarget(ctx)
+			bal := ctx.DB.AddScopedCoins(ctx.ScopeID, target.String(), amount)
+			nome, sim := ctx.Config.Moeda.Nome, ctx.Config.Moeda.Simbolo
+			if target.User == ctx.PermSender.User {
+				return ctx.Reply(fmt.Sprintf("🌙 *+%d %s* pra você.\n💳 Saldo: *%d %s*", amount, nome, bal, sim))
+			}
+			return ctx.Bot.SendText(ctx.From,
+				fmt.Sprintf("🌙 *+%d %s* pro %s.\n💳 Saldo dele: *%d %s*", amount, nome, mentionTag(target), bal, sim),
+				target.String())
+		},
+	})
+
+	r.Register(&Command{
+		Name: "darnivel", Aliases: []string{"setlevel", "darlvl", "setlvl"}, Category: "dono", Dono: true,
+		Description: "Define o nível de alguém ou o seu (.darnivel 50 [@alguém])",
+		NoCooldown:  true,
+		Execute: func(ctx *Context) error {
+			lvl, ok := parseGiveAmount(ctx)
+			if !ok || lvl < 1 || lvl > 10000 {
+				return ctx.Reply("❗ Use `.darnivel <nível> [@alguém]` — de 1 a 10000.")
+			}
+			target := resolveGiveTarget(ctx)
+			ctx.DB.SetScopedLevel(ctx.ScopeID, target.String(), lvl)
+			if target.User == ctx.PermSender.User {
+				return ctx.Reply(fmt.Sprintf("⬆️ Você agora é *nível %d*.", lvl))
+			}
+			return ctx.Bot.SendText(ctx.From,
+				fmt.Sprintf("⬆️ %s agora é *nível %d*.", mentionTag(target), lvl),
+				target.String())
+		},
+	})
+}
+
+// resolveGiveTarget picks who receives an owner-granted value: the first
+// mention, the quoted message author, an explicit phone number, or the sender.
+func resolveGiveTarget(ctx *Context) types.JID {
+	if ci := getContextInfo(ctx.Message); ci != nil {
+		if len(ci.MentionedJID) > 0 {
+			if j, err := types.ParseJID(ci.MentionedJID[0]); err == nil {
+				return j.ToNonAD()
+			}
+		}
+		if ci.Participant != nil && *ci.Participant != "" {
+			if j, err := types.ParseJID(*ci.Participant); err == nil {
+				return j.ToNonAD()
+			}
+		}
+	}
+	for _, tok := range ctx.Args {
+		// Phone numbers are long, granted amounts are short. Keeping the two
+		// apart stops ".darmoeda 1000 5511999999999" from reading the amount
+		// as the recipient.
+		if d := cleanDigits(tok); len(d) >= 10 {
+			return types.NewJID(d, types.DefaultUserServer)
+		}
+	}
+	return ctx.PermSender
+}
+
+// parseGiveAmount returns the first short numeric token of the command.
+func parseGiveAmount(ctx *Context) (int64, bool) {
+	for _, tok := range ctx.Args {
+		tok = strings.TrimSpace(tok)
+		if tok == "" || strings.HasPrefix(tok, "@") {
+			continue
+		}
+		tok = strings.ReplaceAll(tok, ".", "") // 1.000 -> 1000
+		if len(tok) >= 10 {
+			continue
+		}
+		if v, err := strconv.ParseInt(tok, 10, 64); err == nil {
+			return v, true
+		}
+	}
+	return 0, false
 }

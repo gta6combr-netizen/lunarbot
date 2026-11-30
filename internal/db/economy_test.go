@@ -55,3 +55,39 @@ func TestScopedEconomyIsolation(t *testing.T) {
 		t.Fatalf("topB = %+v, want %s first", topB, other)
 	}
 }
+
+func TestSetScopedLevel(t *testing.T) {
+	dir := t.TempDir()
+	d, err := Open(dir)
+	if err != nil {
+		t.Fatalf("Open failed: %v", err)
+	}
+	defer d.Close()
+
+	jid := "5522988887777@s.whatsapp.net"
+	scope := "120363000000000001@g.us"
+
+	// Build some XP first; forcing the level must clear it.
+	d.AddScopedXP(scope, jid, 90, 100, 1.35)
+	d.SetScopedLevel(scope, jid, 42)
+	u := d.GetScopedUser(scope, jid)
+	if u.Level != 42 {
+		t.Fatalf("level = %d, want 42", u.Level)
+	}
+	if u.XP != 0 {
+		t.Fatalf("xp = %d, want 0 after forcing a level", u.XP)
+	}
+
+	// Coins survive a level change.
+	d.AddScopedCoins(scope, jid, 500)
+	d.SetScopedLevel(scope, jid, 7)
+	if got := d.GetScopedUser(scope, jid).Coins; got != 500 {
+		t.Fatalf("coins = %d, want 500 preserved", got)
+	}
+
+	// Out-of-range levels clamp to 1 instead of writing garbage.
+	d.SetScopedLevel(scope, jid, 0)
+	if got := d.GetScopedUser(scope, jid).Level; got != 1 {
+		t.Fatalf("level = %d, want clamp to 1", got)
+	}
+}
