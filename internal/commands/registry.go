@@ -114,9 +114,12 @@ func (r *Registry) CanRun(cmd *Command, ctx *Context) (bool, string) {
 		return false, "💎 Comando exclusivo para premium."
 	}
 
-	cd := cmd.Cooldown
-	if cd <= 0 {
-		cd = ctx.Config.CooldownPadrao
+	cd := 0
+	if !cmd.NoCooldown {
+		cd = cmd.Cooldown
+		if cd <= 0 {
+			cd = ctx.Config.CooldownPadrao
+		}
 	}
 	if !ctx.IsDono && cd > 0 {
 		ck := fmt.Sprintf("%s:%s", ctx.Sender.String(), cmd.Name)

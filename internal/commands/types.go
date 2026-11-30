@@ -24,7 +24,7 @@ type BotAPI interface {
 	SendSticker(to types.JID, webpData []byte, quoted *events.Message) error
 	SendStickerWithAudio(to types.JID, webpData, audioData []byte, isAnimated bool, quoted *events.Message) error
 	SendDocument(to types.JID, data []byte, filename, mimetype, caption string, quoted *events.Message) error
-	SendInteractiveListMenu(to types.JID, imgData []byte, outerBody, cardBody, footer, buttonTitle, sectionTitle string, rows []MenuListRow, quoted *events.Message) error
+	SendInteractiveListMenu(to types.JID, body, footer, buttonTitle string, sections []MenuListSection, quoted *events.Message) error
 	DeleteMessage(chat types.JID, sender types.JID, msgID types.MessageID) error
 	GetGroupInfo(ctx context.Context, jid types.JID) (*types.GroupInfo, error)
 	InvalidateGroupCache(jid types.JID)
@@ -39,6 +39,12 @@ type MenuListRow struct {
 	Title       string `json:"title"`
 	Description string `json:"description"`
 	ID          string `json:"id"`
+}
+
+// MenuListSection is a titled group of rows inside an interactive list button.
+type MenuListSection struct {
+	Title string        `json:"title"`
+	Rows  []MenuListRow `json:"rows"`
 }
 
 type Context struct {
@@ -103,6 +109,10 @@ func (c *Context) SendAudioWithCard(data []byte, ptt bool, title, body, sourceUR
 	return c.Bot.SendAudioWithCard(c.From, data, ptt, title, body, sourceURL, thumbURL, thumb, c.Event)
 }
 
+func (c *Context) SendInteractiveListMenu(body, footer, buttonTitle string, sections []MenuListSection) error {
+	return c.Bot.SendInteractiveListMenu(c.From, body, footer, buttonTitle, sections, c.Event)
+}
+
 type Command struct {
 	Name         string
 	Aliases      []string
@@ -116,5 +126,8 @@ type Command struct {
 	Premium      bool
 	OnlyPv       bool
 	OnlyGroup    bool
-	Execute      func(ctx *Context) error
+	// NoCooldown skips the per-user cooldown. Used by navigation commands
+	// (menus) where several replies happen in a row.
+	NoCooldown bool
+	Execute    func(ctx *Context) error
 }

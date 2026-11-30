@@ -1,6 +1,7 @@
 package commands
 
 import (
+	"errors"
 	"strings"
 	"testing"
 
@@ -8,6 +9,7 @@ import (
 	"nyxbot-go/internal/db"
 
 	"go.mau.fi/whatsmeow/types"
+	"go.mau.fi/whatsmeow/types/events"
 )
 
 func menuTestContext(t *testing.T) *Context {
@@ -68,5 +70,174 @@ func TestRenderMenuTextFiltered(t *testing.T) {
 		if strings.Contains(out, absent) {
 			t.Fatalf("filtro jogos vazou a seção %q", absent)
 		}
+	}
+}
+
+// menuFakeBot captures the interactive menu call. Methods not overridden are
+// inherited from the nil embedded interface and would panic if called.
+type menuFakeBot struct {
+	BotAPI
+	sentText string
+	sections []MenuListSection
+	err      error
+}
+
+func (f *menuFakeBot) React(*events.Message, string) {}
+
+func (f *menuFakeBot) ReplyText(_ *events.Message, text string) error {
+	f.sentText = text
+	return nil
+}
+
+func (f *menuFakeBot) SendInteractiveListMenu(_ types.JID, _, _, _ string, sections []MenuListSection, _ *events.Message) error {
+	if f.err != nil {
+		return f.err
+	}
+	f.sections = sections
+	return nil
+}
+
+func TestMenuGroupsCoverAllCategories(t *testing.T) {
+	ctx := menuTestContext(t)
+	covered := map[string]bool{}
+	for _, g := range menuGroups {
+		for _, cat := range g.cats {
+			covered[cat] = true
+		}
+	}
+	for _, cat := range ctx.Registry.Categories() {
+		if len(ctx.Registry.ListByCategory(cat)) == 0 {
+			continue
+		}
+		if !covered[cat] {
+			t.Fatalf("categoria %q não está em nenhum grupo do menu", cat)
+		}
+	}
+	for cat := range covered {
+		if _, ok := menuCatMeta[cat]; !ok {
+			t.Fatalf("categoria %q não tem ícone/label em menuCatMeta", cat)
+		}
+	}
+}
+
+func TestBuildMenuGroupRowsHidesDono(t *testing.T) {
+	ctx := menuTestContext(t)
+	sections := buildMenuGroupRows(ctx)
+	if len(sections) == 0 || len(sections[0].Rows) == 0 {
+		t.Fatal("menu de grupos veio vazio")
+	}
+	for _, row := range sections[0].Rows {
+		if strings.HasPrefix(row.ID, ".menu g:gestao") {
+			// A gestão ainda aparece (admin), mas sem a categoria dono o grupo
+			// continua válido. Só falha se a lista de categorias expuser dono.
+			cats, ok := buildMenuCatRows(ctx, "gestao")
+			if !ok {
+				t.Fatal("grupo gestao deveria existir")
+			}
+			for _, catRow := range cats[0].Rows {
+				if catRow.ID == ".menu dono" {
+					t.Fatal("categoria dono não deve aparecer para membro comum")
+				}
+			}
+		}
+	}
+
+	ctx.IsDono = true
+	cats, ok := buildMenuCatRows(ctx, "gestao")
+	if !ok {
+		t.Fatal("grupo gestao ausente para o dono")
+	}
+	found := false
+	for _, row := range cats[0].Rows {
+		if row.ID == ".menu dono" {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatal("categoria dono deve aparecer para o dono")
+	}
+}
+
+func TestBuildMenuCatRows(t *testing.T) {
+	ctx := menuTestContext(t)
+	sections, ok := buildMenuCatRows(ctx, "diversao")
+	if !ok {
+		t.Fatal("grupo diversao não encontrado")
+	}
+	got := map[string]bool{}
+	for _, row := range sections[0].Rows {
+		got[row.ID] = true
+	}
+	for _, want := range []string{".menu jogos", ".menu resenha", ".menu rpg"} {
+		if !got[want] {
+			t.Fatalf("rows de diversao sem %q: %v", want, got)
+		}
+	}
+}
+
+func TestMatchMenuCategory(t *testing.T) {
+	ctx := menuTestContext(t)
+	cases := map[string]string{
+		"jogos":      "jogos",
+		"🎮 JOGOS":    "jogos",
+		"figurinhas": "midias",
+		"caVALOS":    "rpg",
+	}
+	for filter, want := range cases {
+		if got := matchMenuCategory(ctx, filter); got != want {
+			t.Fatalf("matchMenuCategory(%q) = %q, quer %q", filter, got, want)
+		}
+	}
+	if got := matchMenuCategory(ctx, "dono"); got != "" {
+		t.Fatalf("dono não deveria resolver para membro comum, veio %q", got)
+	}
+}
+
+func TestMenuCommandSendsInteractiveList(t *testing.T) {
+	ctx := menuTestContext(t)
+	fake := &menuFakeBot{}
+	ctx.Bot = fake
+	cmd := ctx.Registry.Get("menu")
+	if cmd == nil {
+		t.Fatal("comando menu não registrado")
+	}
+	if !cmd.NoCooldown {
+		t.Fatal("menu precisa de NoCooldown para a navegação por botão")
+	}
+
+	if err := cmd.Execute(ctx); err != nil {
+		t.Fatalf("menu: %v", err)
+	}
+	if len(fake.sections) == 0 {
+		t.Fatal("menu sem filtro deveria mandar lista interativa")
+	}
+	if fake.sentText != "" {
+		t.Fatal("menu não deve mandar texto quando a lista interativa funciona")
+	}
+
+	// Nível 2: clique em um grupo.
+	ctx.Q = "g:diversao"
+	fake.sections = nil
+	if err := cmd.Execute(ctx); err != nil {
+		t.Fatalf("menu g:diversao: %v", err)
+	}
+	if len(fake.sections) == 0 {
+		t.Fatal("navegação de grupo deveria mandar lista de categorias")
+	}
+}
+
+func TestMenuCommandFallsBackToText(t *testing.T) {
+	ctx := menuTestContext(t)
+	fake := &menuFakeBot{err: errors.New("interactive não suportado")}
+	ctx.Bot = fake
+	cmd := ctx.Registry.Get("menu")
+	if cmd == nil {
+		t.Fatal("comando menu não registrado")
+	}
+	if err := cmd.Execute(ctx); err != nil {
+		t.Fatalf("menu: %v", err)
+	}
+	if fake.sentText == "" {
+		t.Fatal("falha da lista interativa deveria cair no texto")
 	}
 }

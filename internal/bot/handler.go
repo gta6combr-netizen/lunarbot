@@ -150,6 +150,18 @@ func extractBody(m *waE2E.Message) string {
 	return ""
 }
 
+// isInteractiveReply reports whether the message came from a button or list tap.
+func isInteractiveReply(m *waE2E.Message) bool {
+	u := unwrapMsg(m)
+	if u == nil {
+		return false
+	}
+	return u.ButtonsResponseMessage != nil ||
+		u.ListResponseMessage != nil ||
+		u.InteractiveResponseMessage != nil ||
+		u.TemplateButtonReplyMessage != nil
+}
+
 func hasLink(m *waE2E.Message, body string) bool {
 	if linkRE.MatchString(body) {
 		return true
@@ -334,6 +346,7 @@ func (c *Client) handleMessage(evt *events.Message) {
 	}
 
 	body := strings.TrimSpace(extractBody(evt.Message))
+	interactive := isInteractiveReply(evt.Message)
 	if evt.Info.IsFromMe && !strings.HasPrefix(body, prefix) {
 		return
 	}
@@ -418,8 +431,8 @@ func (c *Client) handleMessage(evt *events.Message) {
 			return
 		}
 
-		// Antiflood check
-		if c.db.GetGroupFeature(gid, "antiflood") && c.checkFlood(gid, permSender.String()) {
+		// Antiflood check. Button taps are navigation, not flood.
+		if c.db.GetGroupFeature(gid, "antiflood") && !interactive && c.checkFlood(gid, permSender.String()) {
 			if isBotAdmin {
 				_ = c.DeleteMessage(chat, evt.Info.Sender, evt.Info.ID)
 			}
@@ -554,7 +567,7 @@ func (c *Client) handleMessage(evt *events.Message) {
 			}
 			// Stop answering the same line over and over. Admins and the
 			// owner are free to repeat themselves.
-			if isGroup && !isAdmin && !isDono && c.isRepeat(chat.String(), permSender.String(), body) {
+			if isGroup && !isAdmin && !isDono && !interactive && c.isRepeat(chat.String(), permSender.String(), body) {
 				c.clearRepeat(chat.String(), permSender.String())
 				return
 			}

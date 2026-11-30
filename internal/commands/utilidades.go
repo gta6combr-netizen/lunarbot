@@ -33,37 +33,136 @@ func randInt(min, max int) int {
 	return min + int(n.Int64())
 }
 
+// menuCatOrder is the display order of categories in the text menu.
+var menuCatOrder = []string{
+	"jogos", "resenha", "rpg", "midias", "downloads", "cmds-aleatorios",
+	"utilidades", "ia", "admin", "dono", "extras", "estudo",
+	"financas", "saude", "trabalho", "infos", "adulto",
+}
+
+type menuCatStyle struct {
+	icon  string
+	label string
+}
+
+var menuCatMeta = map[string]menuCatStyle{
+	"jogos":           {"🎮", "JOGOS"},
+	"resenha":         {"🎉", "RESENHA E INTERAÇÕES"},
+	"rpg":             {"🐴", "CAVALOS E GALOS"},
+	"midias":          {"🎨", "FIGURINHAS E MÍDIA"},
+	"downloads":       {"📥", "DOWNLOADS"},
+	"cmds-aleatorios": {"🖼️", "IMAGENS ALEATÓRIAS"},
+	"utilidades":      {"🧰", "UTILIDADES"},
+	"ia":              {"🤖", "IA"},
+	"admin":           {"🛡️", "GRUPO E PROTEÇÃO"},
+	"dono":            {"👑", "DONO"},
+	"extras":          {"📚", "EXTRAS"},
+	"estudo":          {"🎓", "ESTUDO"},
+	"financas":        {"💹", "FINANÇAS"},
+	"saude":           {"🏥", "SAÚDE"},
+	"trabalho":        {"💼", "TRABALHO"},
+	"infos":           {"i️", "INFORMAÇÕES"},
+	"adulto":          {"🔞", "ADULTO (+18)"},
+}
+
+// menuGroup groups categories into a top-level step so the interactive menu
+// stays short and navigable instead of dumping every command at once.
+type menuGroup struct {
+	key   string
+	icon  string
+	label string
+	cats  []string
+}
+
+var menuGroups = []menuGroup{
+	{"diversao", "🎮", "Diversão", []string{"jogos", "resenha", "rpg"}},
+	{"ferramentas", "🧰", "Ferramentas e Mídia", []string{"utilidades", "midias", "downloads", "cmds-aleatorios"}},
+	{"conhecimento", "📚", "Conhecimento e IA", []string{"estudo", "financas", "saude", "trabalho", "infos", "extras", "ia"}},
+	{"gestao", "🛡️", "Gestão e Proteção", []string{"admin", "dono"}},
+	{"adulto", "🔞", "Adulto (+18)", []string{"adulto"}},
+}
+
+// menuCatVisible reports whether the category has commands the caller may see.
+func menuCatVisible(ctx *Context, cat string) bool {
+	if cat == "dono" && !ctx.IsDono {
+		return false
+	}
+	return len(ctx.Registry.ListByCategory(cat)) > 0
+}
+
+// matchMenuCategory resolves a filter to a category key. It accepts the key
+// itself, part of the label, or the full button label ("🎮 JOGOS").
+func matchMenuCategory(ctx *Context, filter string) string {
+	filter = strings.TrimSpace(strings.ToLower(filter))
+	if filter == "" {
+		return ""
+	}
+	for _, cat := range menuCatOrder {
+		if !menuCatVisible(ctx, cat) {
+			continue
+		}
+		label := strings.ToLower(menuCatMeta[cat].label)
+		if filter == cat || strings.Contains(cat, filter) || strings.Contains(label, filter) || strings.Contains(filter, label) {
+			return cat
+		}
+	}
+	return ""
+}
+
+// buildMenuGroupRows builds level 1 of the interactive menu: one row per group.
+func buildMenuGroupRows(ctx *Context) []MenuListSection {
+	var rows []MenuListRow
+	for _, g := range menuGroups {
+		total := 0
+		for _, cat := range g.cats {
+			if menuCatVisible(ctx, cat) {
+				total += len(ctx.Registry.ListByCategory(cat))
+			}
+		}
+		if total == 0 {
+			continue
+		}
+		rows = append(rows, MenuListRow{
+			Title:       g.icon + " " + g.label,
+			Description: fmt.Sprintf("%d comandos", total),
+			ID:          ctx.Prefix + "menu g:" + g.key,
+		})
+	}
+	if len(rows) == 0 {
+		return nil
+	}
+	return []MenuListSection{{Title: "📂 Categorias", Rows: rows}}
+}
+
+// buildMenuCatRows builds level 2: the categories of one group.
+func buildMenuCatRows(ctx *Context, groupKey string) ([]MenuListSection, bool) {
+	for _, g := range menuGroups {
+		if g.key != strings.ToLower(strings.TrimSpace(groupKey)) {
+			continue
+		}
+		var rows []MenuListRow
+		for _, cat := range g.cats {
+			if !menuCatVisible(ctx, cat) {
+				continue
+			}
+			meta := menuCatMeta[cat]
+			rows = append(rows, MenuListRow{
+				Title:       meta.icon + " " + meta.label,
+				Description: fmt.Sprintf("%d comandos", len(ctx.Registry.ListByCategory(cat))),
+				ID:          ctx.Prefix + "menu " + cat,
+			})
+		}
+		if len(rows) == 0 {
+			return nil, false
+		}
+		return []MenuListSection{{Title: g.icon + " " + g.label, Rows: rows}}, true
+	}
+	return nil, false
+}
+
 // renderMenuText builds the full command menu in the boxed text style. When
 // filterCat is set, only that category is rendered.
 func renderMenuText(ctx *Context, filterCat string) string {
-	catOrder := []string{
-		"jogos", "resenha", "rpg", "midias", "downloads", "cmds-aleatorios",
-		"utilidades", "ia", "admin", "dono", "extras", "estudo",
-		"financas", "saude", "trabalho", "infos", "adulto",
-	}
-	catMeta := map[string]struct {
-		icon  string
-		label string
-	}{
-		"jogos":           {"🎮", "JOGOS"},
-		"resenha":         {"🎉", "RESENHA E INTERAÇÕES"},
-		"rpg":             {"🐴", "CAVALOS E GALOS"},
-		"midias":          {"🎨", "FIGURINHAS E MÍDIA"},
-		"downloads":       {"📥", "DOWNLOADS"},
-		"cmds-aleatorios": {"🖼️", "IMAGENS ALEATÓRIAS"},
-		"utilidades":      {"🧰", "UTILIDADES"},
-		"ia":              {"🤖", "IA"},
-		"admin":           {"🛡️", "GRUPO E PROTEÇÃO"},
-		"dono":            {"👑", "DONO"},
-		"extras":          {"📚", "EXTRAS"},
-		"estudo":          {"🎓", "ESTUDO"},
-		"financas":        {"💹", "FINANÇAS"},
-		"saude":           {"🏥", "SAÚDE"},
-		"trabalho":        {"💼", "TRABALHO"},
-		"infos":           {"ℹ️", "INFORMAÇÕES"},
-		"adulto":          {"🔞", "ADULTO (+18)"},
-	}
-
 	u := ctx.DB.GetScopedUser(ctx.ScopeID, ctx.Sender.String())
 	var sb strings.Builder
 	sb.WriteString(fmt.Sprintf("━━━〔 %s 〕━━━⬣\n", strings.ToUpper(ctx.Config.NomeDoBot)))
@@ -72,18 +171,15 @@ func renderMenuText(ctx *Context, filterCat string) string {
 	sb.WriteString(fmt.Sprintf("┃ 🔣 Prefixo: %s | 🧩 Comandos: %d\n", ctx.Prefix, len(ctx.Registry.AllUnique())))
 	sb.WriteString("╰━━━━━━━━━━━━━━━⬣")
 
-	for _, cat := range catOrder {
+	for _, cat := range menuCatOrder {
 		if filterCat != "" && cat != filterCat {
 			continue
 		}
-		if cat == "dono" && !ctx.IsDono {
+		if !menuCatVisible(ctx, cat) {
 			continue
 		}
 		cmds := ctx.Registry.ListByCategory(cat)
-		if len(cmds) == 0 {
-			continue
-		}
-		meta := catMeta[cat]
+		meta := menuCatMeta[cat]
 		sb.WriteString(fmt.Sprintf("\n\n┏[ %s %s ]━━━━⟫\n", meta.icon, meta.label))
 		for _, c := range cmds {
 			sb.WriteString("┣⟫ " + ctx.Prefix + c.Name + "\n")
@@ -129,82 +225,74 @@ func registerUtilidades(r *Registry) {
 	r.Register(&Command{
 		Name: "menu", Aliases: []string{"ajuda", "help", "commands", "comandos"}, Category: "utilidades",
 		Description: "Exibe o menu de comandos do bot",
+		NoCooldown:  true,
 		Execute: func(ctx *Context) error {
 			ctx.React("🌙")
 
-			catOrder := []string{
-				"midias", "resenha", "jogos", "downloads",
-				"utilidades", "admin", "cmds-aleatorios",
-				"financas", "trabalho", "estudo", "saude",
-				"infos", "adulto", "dono",
-			}
-			catMeta := map[string]struct {
-				icon  string
-				label string
-			}{
-				"midias":          {"🎨", "MÍDIAS & FIGURINHAS"},
-				"resenha":         {"🎭", "RESENHA & BRINCADEIRAS"},
-				"jogos":           {"🎮", "JOGOS"},
-				"downloads":       {"📥", "DOWNLOADS"},
-				"utilidades":      {"🛠️", "UTILIDADES"},
-				"admin":           {"🛡️", "ADMINISTRAÇÃO"},
-				"cmds-aleatorios": {"🎲", "ALEATÓRIOS & ANIME"},
-				"financas":        {"💰", "FINANÇAS"},
-				"trabalho":        {"💼", "TRABALHO"},
-				"estudo":          {"📚", "ESTUDO"},
-				"saude":           {"🏥", "SAÚDE"},
-				"infos":           {"ℹ️", "INFORMAÇÕES"},
-				"adulto":          {"🔞", "ADULTO (+18)"},
-				"dono":            {"👑", "DONO"},
-			}
-
 			filter := strings.ToLower(strings.TrimSpace(ctx.Q))
-			if filter != "" {
-				matched := false
-				for _, cat := range catOrder {
-					meta := catMeta[cat]
-					if !strings.Contains(strings.ToLower(cat), filter) && !strings.Contains(strings.ToLower(meta.label), filter) {
-						continue
+
+			// Sem filtro: card com botão que abre o menu por categoria.
+			if filter == "" {
+				if sections := buildMenuGroupRows(ctx); len(sections) > 0 {
+					err := ctx.SendInteractiveListMenu(
+						fmt.Sprintf("🌙 *Menu %s*\nEscolha um grupo pra ver as categorias.", ctx.Config.NomeDoBot),
+						"Use "+ctx.Prefix+"menu <categoria> ou toque no botão.",
+						"📋 Abrir menu",
+						sections,
+					)
+					if err == nil {
+						return nil
 					}
-					cmds := ctx.Registry.ListByCategory(cat)
-					if len(cmds) == 0 {
-						continue
-					}
-					matched = true
-					return ctx.Reply(renderMenuText(ctx, cat))
 				}
-				if !matched {
-					if cmd := ctx.Registry.Get(strings.TrimPrefix(filter, ctx.Prefix)); cmd != nil {
-						aliases := "nenhum"
-						if len(cmd.Aliases) > 0 {
-							aliases = ctx.Prefix + strings.Join(cmd.Aliases, ", "+ctx.Prefix)
-						}
-						var flags []string
-						if cmd.Admin {
-							flags = append(flags, "Admin")
-						}
-						if cmd.Dono {
-							flags = append(flags, "Dono")
-						}
-						if cmd.Premium {
-							flags = append(flags, "VIP")
-						}
-						if cmd.OnlyGroup {
-							flags = append(flags, "Grupo")
-						}
-						perm := "Livre"
-						if len(flags) > 0 {
-							perm = strings.Join(flags, ", ")
-						}
-						return ctx.Reply(fmt.Sprintf("📘 *Comando:* `%s%s`\n📂 *Categoria:* %s\n📝 *Descrição:* %s\n🔁 *Aliases:* %s\n🔐 *Acesso:* %s",
-							ctx.Prefix, cmd.Name, cmd.Category, cmd.Description, aliases, perm))
-					}
-					return ctx.Reply(fmt.Sprintf("❌ Categoria ou comando *%s* não encontrado.", ctx.Q))
-				}
-				return nil
+				return ctx.Reply(renderMenuText(ctx, ""))
 			}
 
-			return ctx.Reply(renderMenuText(ctx, ""))
+			// Nível 1 escolheu um grupo: abre as categorias dele.
+			if key, ok := strings.CutPrefix(filter, "g:"); ok {
+				if sections, found := buildMenuCatRows(ctx, key); found {
+					if err := ctx.SendInteractiveListMenu(
+						"📂 Escolha a categoria:",
+						"Use "+ctx.Prefix+"menu pra voltar ao início.",
+						"📂 Abrir categorias",
+						sections,
+					); err == nil {
+						return nil
+					}
+				}
+				return ctx.Reply(renderMenuText(ctx, ""))
+			}
+
+			// Nome de categoria, apelido curto ou o label do botão ("🎮 JOGOS").
+			if cat := matchMenuCategory(ctx, filter); cat != "" {
+				return ctx.Reply(renderMenuText(ctx, cat))
+			}
+
+			if cmd := ctx.Registry.Get(strings.TrimPrefix(filter, ctx.Prefix)); cmd != nil {
+				aliases := "nenhum"
+				if len(cmd.Aliases) > 0 {
+					aliases = ctx.Prefix + strings.Join(cmd.Aliases, ", "+ctx.Prefix)
+				}
+				var flags []string
+				if cmd.Admin {
+					flags = append(flags, "Admin")
+				}
+				if cmd.Dono {
+					flags = append(flags, "Dono")
+				}
+				if cmd.Premium {
+					flags = append(flags, "VIP")
+				}
+				if cmd.OnlyGroup {
+					flags = append(flags, "Grupo")
+				}
+				perm := "Livre"
+				if len(flags) > 0 {
+					perm = strings.Join(flags, ", ")
+				}
+				return ctx.Reply(fmt.Sprintf("📘 *Comando:* `%s%s`\n📂 *Categoria:* %s\n📝 *Descrição:* %s\n🔁 *Aliases:* %s\n🔐 *Acesso:* %s",
+					ctx.Prefix, cmd.Name, cmd.Category, cmd.Description, aliases, perm))
+			}
+			return ctx.Reply(fmt.Sprintf("❌ Categoria ou comando *%s* não encontrado.", ctx.Q))
 		},
 	})
 
