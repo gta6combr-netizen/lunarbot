@@ -91,13 +91,32 @@ func runZoeiraRank(ctx *Context, emoji, title, statLabel string) error {
 		sb.WriteString(fmt.Sprintf("%d. %s — *%s*\n", i+1, mentionTag(p.JID), stat))
 		entries = append(entries, rankEntry{
 			Pos:    i + 1,
-			Name:   "@" + p.JID.User,
+			Name:   participantLabel(ctx, p),
 			Stat:   stat,
 			Avatar: fetchAvatar(ctx, p.JID),
 		})
 	}
 	img, err := renderRankCard(ctx.Config.RootDir, strings.ToUpper(title), entries, colAmber)
 	return sendCard(ctx, img, err, sb.String(), mentions...)
+}
+
+// participantLabel resolve um nome legível para o card. Sem isso o card
+// mostra o JID.User (número/LID) em vez do nome do contato.
+func participantLabel(ctx *Context, p types.GroupParticipant) string {
+	if n := strings.TrimSpace(p.DisplayName); n != "" {
+		return n
+	}
+	for _, j := range []types.JID{p.PhoneNumber, p.JID, p.LID} {
+		for _, n := range contactNames(ctx, j) {
+			if n = strings.TrimSpace(n); n != "" {
+				return n
+			}
+		}
+	}
+	if !p.PhoneNumber.IsEmpty() {
+		return "+" + p.PhoneNumber.User
+	}
+	return "Membro"
 }
 
 func validGIFBytes(b []byte) bool {
