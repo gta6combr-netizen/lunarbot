@@ -19,6 +19,9 @@
   "rapidApiKey": "",
   "elevenLabsApiKey": "",
   "elevenLabsVoiceId": "cgSgspJ2msm6clMCkdW9",
+  "tokenHarborApiKey": "",
+  "tokenHarborBaseUrl": "https://tokenharbor.ai/v1",
+  "tokenHarborModels": ["deepseek-v4.1-flash:free"],
   "giphyApiKey": "",
   "klipyApiKey": "",
   "moeda": {

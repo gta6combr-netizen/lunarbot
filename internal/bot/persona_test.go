@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"nyxbot-go/internal/commands"
+	"nyxbot-go/internal/config"
 )
 
 func TestCheckFloodThresholdAndReset(t *testing.T) {
@@ -407,6 +408,43 @@ func TestFallbackNeverAttacksFriendlyMessages(t *testing.T) {
 	got := lunarFallbackReply("Vitor", "vai se fuder seu otário", false, "LCSX", false)
 	if !strings.Contains(got, "baixa a bola") && !strings.Contains(got, "de boa") && !strings.Contains(got, "briga") {
 		t.Fatalf("aggressive input should get a firm reply, got %q", got)
+	}
+}
+
+func TestOpenAIChatRejectsPrivateBaseURL(t *testing.T) {
+	c := &Client{cfg: &config.Config{}}
+	_, err := c.openAIChatWithImage("Test", "http://127.0.0.1:9999/v1", "key", "m", "sys", nil, "oi", nil, "")
+	if err == nil || !strings.Contains(err.Error(), "non-public") {
+		t.Fatalf("private base URL must be rejected before any request, got %v", err)
+	}
+}
+
+func TestTokenHarborRequiresKey(t *testing.T) {
+	c := &Client{cfg: &config.Config{}}
+	if _, err := c.callTokenHarborChatWithImage("sys", nil, "oi", nil, ""); err == nil {
+		t.Fatal("TokenHarbor without key must return an error")
+	}
+}
+
+func TestTokenHarborConfigFromEnv(t *testing.T) {
+	t.Setenv("TOKENHARBOR_API_KEY", "k")
+	t.Setenv("TOKENHARBOR_BASE_URL", "https://tokenharbor.ai/v1")
+	t.Setenv("TOKENHARBOR_MODELS", " a , b ,, c ")
+	cfg, err := config.Load(t.TempDir())
+	if err != nil {
+		t.Fatalf("Load failed: %v", err)
+	}
+	if cfg.TokenHarborAPIKey != "k" || cfg.TokenHarborBaseURL != "https://tokenharbor.ai/v1" {
+		t.Fatalf("env not applied: %+v", cfg)
+	}
+	want := []string{"a", "b", "c"}
+	if len(cfg.TokenHarborModels) != len(want) {
+		t.Fatalf("models = %v, want %v", cfg.TokenHarborModels, want)
+	}
+	for i := range want {
+		if cfg.TokenHarborModels[i] != want[i] {
+			t.Fatalf("models = %v, want %v", cfg.TokenHarborModels, want)
+		}
 	}
 }
 

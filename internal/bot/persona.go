@@ -1067,6 +1067,15 @@ func (c *Client) askLunarGemini(chatID, senderJID, senderName, body string, isDo
 			logger.Yellow("[Lunar Persona] HMS fallback failed: %v", hmsErr)
 		}
 	}
+	if c.cfg != nil && c.cfg.TokenHarborAPIKey != "" {
+		logger.Yellow("[Lunar Persona] trying TokenHarbor fallback")
+		if thReply, thErr := c.callTokenHarborChatWithImage(systemPrompt, hist, userMsg, imgData, imgMime); thErr == nil && thReply != "" {
+			logger.Green("[Lunar Reply] provider=tokenharbor")
+			return thReply, nil
+		} else if thErr != nil {
+			logger.Yellow("[Lunar Persona] TokenHarbor fallback failed: %v", thErr)
+		}
+	}
 	// If search succeeded, answer directly from its snippets instead of
 	// inventing or going silent.
 	if len(rawSearchFacts) > 0 {
@@ -1229,13 +1238,49 @@ func (c *Client) callHMSChatWithImage(systemPrompt string, hist []struct{ Role, 
 	if c.cfg == nil || c.cfg.HMSAPIKey == "" {
 		return "", fmt.Errorf("HMS key not configured")
 	}
-	base, err := validExternalURL(c.cfg.HMSBaseURL)
-	if err != nil {
-		return "", err
-	}
 	model := c.cfg.HMSModel
 	if model == "" {
 		model = "deepseek-v4.1-flash-free"
+	}
+	return c.openAIChatWithImage("HMS", c.cfg.HMSBaseURL, c.cfg.HMSAPIKey, model, systemPrompt, hist, userMsg, imgData, imgMime)
+}
+
+// callTokenHarborChatWithImage tries the TokenHarbor provider, walking its
+// configured model list so a model without credit does not end the chain.
+func (c *Client) callTokenHarborChatWithImage(systemPrompt string, hist []struct{ Role, Text string }, userMsg string, imgData []byte, imgMime string) (string, error) {
+	if c.cfg == nil || c.cfg.TokenHarborAPIKey == "" {
+		return "", fmt.Errorf("TokenHarbor key not configured")
+	}
+	models := c.cfg.TokenHarborModels
+	if len(models) == 0 {
+		models = []string{"deepseek-v4.1-flash:free"}
+	}
+	var lastErr error
+	for _, model := range models {
+		reply, err := c.openAIChatWithImage("TokenHarbor", c.cfg.TokenHarborBaseURL, c.cfg.TokenHarborAPIKey, model, systemPrompt, hist, userMsg, imgData, imgMime)
+		if err == nil && reply != "" {
+			return reply, nil
+		}
+		lastErr = err
+	}
+	if lastErr == nil {
+		lastErr = fmt.Errorf("TokenHarbor empty response")
+	}
+	return "", lastErr
+}
+
+// openAIChatWithImage sends an OpenAI-compatible chat request. The base URL is
+// validated to be http/https on a public host before any request is made.
+func (c *Client) openAIChatWithImage(provider, baseURL, apiKey, model, systemPrompt string, hist []struct{ Role, Text string }, userMsg string, imgData []byte, imgMime string) (string, error) {
+	if apiKey == "" {
+		return "", fmt.Errorf("%s key not configured", provider)
+	}
+	if model == "" {
+		return "", fmt.Errorf("%s model not configured", provider)
+	}
+	base, err := validExternalURL(baseURL)
+	if err != nil {
+		return "", err
 	}
 	endpoint := strings.TrimRight(base.String(), "/") + "/chat/completions"
 	messages := buildHMSMessages(systemPrompt, hist, userMsg, imgData, imgMime)
@@ -1246,13 +1291,13 @@ func (c *Client) callHMSChatWithImage(systemPrompt string, hist []struct{ Role, 
 	if err != nil {
 		return "", err
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), 25*time.Second)
 	defer cancel()
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, bytes.NewReader(body))
 	if err != nil {
 		return "", err
 	}
-	req.Header.Set("Authorization", "Bearer "+c.cfg.HMSAPIKey)
+	req.Header.Set("Authorization", "Bearer "+apiKey)
 	req.Header.Set("Content-Type", "application/json")
 	resp, err := personaHTTP.Do(req)
 	if err != nil {
@@ -1264,7 +1309,7 @@ func (c *Client) callHMSChatWithImage(systemPrompt string, hist []struct{ Role, 
 		return "", err
 	}
 	if resp.StatusCode != http.StatusOK {
-		return "", fmt.Errorf("HMS HTTP %d: %s", resp.StatusCode, string(raw[:min(len(raw), 180)]))
+		return "", fmt.Errorf("%s HTTP %d: %s", provider, resp.StatusCode, string(raw[:min(len(raw), 180)]))
 	}
 	var parsed struct {
 		Choices []struct {
@@ -1277,7 +1322,7 @@ func (c *Client) callHMSChatWithImage(systemPrompt string, hist []struct{ Role, 
 		return "", err
 	}
 	if len(parsed.Choices) == 0 || strings.TrimSpace(parsed.Choices[0].Message.Content) == "" {
-		return "", fmt.Errorf("HMS empty response")
+		return "", fmt.Errorf("%s empty response", provider)
 	}
 	return strings.TrimSpace(parsed.Choices[0].Message.Content), nil
 }

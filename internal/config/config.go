@@ -42,6 +42,9 @@ type Config struct {
 	RapidAPIKey        string       `json:"rapidApiKey"`
 	ElevenLabsAPIKey   string       `json:"elevenLabsApiKey"`
 	ElevenLabsVoiceID  string       `json:"elevenLabsVoiceId"`
+	TokenHarborAPIKey  string       `json:"tokenHarborApiKey"`
+	TokenHarborBaseURL string       `json:"tokenHarborBaseUrl"`
+	TokenHarborModels  []string     `json:"tokenHarborModels"`
 	GiphyAPIKey        string       `json:"giphyApiKey"`
 	KlipyAPIKey        string       `json:"klipyApiKey"`
 	Moeda              MoedaConfig  `json:"moeda"`
@@ -58,6 +61,8 @@ func Load(rootDir string) (*Config, error) {
 		Author:             "BY LCSX",
 		CooldownPadrao:     3,
 		TempCleanupMinutes: 30,
+		TokenHarborBaseURL: "https://tokenharbor.ai/v1",
+		TokenHarborModels:  []string{"deepseek-v4.1-flash:free"},
 		Moeda: MoedaConfig{
 			Nome:          "LunarCoins",
 			Simbolo:       "🌙",
@@ -135,6 +140,23 @@ func Load(rootDir string) (*Config, error) {
 	}
 	if cfg.ElevenLabsVoiceID == "" {
 		cfg.ElevenLabsVoiceID = "cgSgspJ2msm6clMCkdW9"
+	}
+	if v := os.Getenv("TOKENHARBOR_API_KEY"); v != "" {
+		cfg.TokenHarborAPIKey = v
+	}
+	if v := os.Getenv("TOKENHARBOR_BASE_URL"); v != "" {
+		cfg.TokenHarborBaseURL = v
+	}
+	if v := os.Getenv("TOKENHARBOR_MODELS"); v != "" {
+		var models []string
+		for _, part := range strings.Split(v, ",") {
+			if s := strings.TrimSpace(part); s != "" {
+				models = append(models, s)
+			}
+		}
+		if len(models) > 0 {
+			cfg.TokenHarborModels = models
+		}
 	}
 	if v := os.Getenv("GIPHY_API_KEY"); v != "" {
 		cfg.GiphyAPIKey = v
