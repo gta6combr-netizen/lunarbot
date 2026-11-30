@@ -1,0 +1,352 @@
+━━━〔 Lunar Bot 〕━━━⬣
+┃ 👤 Usuário: {usuario}
+┃ 📅 {data} • ⏰ {hora}
+┃ ⚡ Online há: {uptime}
+┃ 🧩 Comandos: {comandos}
+┃ 🔣 Prefixo: .
+╰━━━━━━━━━━━━━━━⬣
+
+┏[ 🎮 JOGOS ]━━━━⟫
+┣⟫ 🎲 Dado D6 → .dado
+┣⟫ 🎲 Dado D20 → .dado20
+┣⟫ 🪙 Cara ou coroa → .moeda
+┣⟫ 🎰 Caça-níquel → .slot
+┣⟫ ✊ Jokenpô → .jokenpo
+┣⟫ 🧠 Adivinhe o número → .adivinha
+┣⟫ 🔤 Anagrama → .anagrama
+┣⟫ 🪢 Forca → .forca
+┣⟫ ❌⭕ Jogo da velha → .velha
+┣⟫ 🎯 Quiz → .quiz
+┣⟫ ➗ Desafio de matemática → .mathquiz
+┣⟫ 🧩 Desafio de memória → .memoria
+┣⟫ 🧞 Akinator → .akinator
+┣⟫ 🔄 Reiniciar Akinator → .resetaki
+┣⟫ 🎨 Gartic → .gartic
+┣⟫ 🏆 Ranking do Gartic → .garticrank
+┣⟫ 💣 Campo Minado → .minado
+┣⟫ 💥 Abrir casa → .mina A1
+┣⟫ 🧭 Dicas do Campo Minado → .minatips
+┣⟫ ❓ Ajuda do Campo Minado → .mineshelp
+┣⟫ 🧹 Reiniciar Campo Minado → .minareset
+┣⟫ 📊 Atributos RPG → .rpgstat
+┗━━━━━━━━━━━━⟫
+
+┏[ 🎉 RESENHA E INTERAÇÕES ]━━━━⟫
+┣⟫ 🎱 Bola 8 → .8ball
+┣⟫ 🤗 Abraço → .abraco
+┣⟫ 👋 Aceno → .acenar
+┣⟫ 🤏 Apertão → .apertao
+┣⟫ 👏 Aplauso → .aplaudir
+┣⟫ 😱 Assustar → .assustar
+┣⟫ 😘 Beijo → .beijo
+┣⟫ 🤪 Nível de palhaço → .bobo
+┣⟫ 🔨 Bonk → .bonk
+┣⟫ 😠 Nível de bravo → .bravo
+┣⟫ 🫶 Cafuné na cabeça → .cafunecabeca
+┣⟫ 💘 Cantada → .cantada
+┣⟫ 🫂 Carinho → .carinho
+┣⟫ 💍 Casar → .casar
+┣⟫ 💔 Divórcio → .divorcio
+┣⟫ 😭 Chorar → .chorar
+┣⟫ 🦵 Chute → .chute
+┣⟫ 😳 Corar → .corar
+┣⟫ 🐂 Nível de corno → .corno
+┣⟫ 👉 Cutucar → .cutucar
+┣⟫ 💃 Dançar → .dancar
+┣⟫ 🎭 Desafio → .desafio
+┣⟫ ⚔️ Duelo valendo LunarCoins → .duelo
+┣⟫ 👀 Encarar → .encarar
+┣⟫ 😊 Feliz → .feliz
+┣⟫ 🗣️ Fofoca do grupo → .fofoca
+┣⟫ 🐄 Nível de gado → .gado
+┣⟫ 📈 Nível de inteligente → .inteligente
+┣⟫ 😋 Lambida → .lambida
+┣⟫ 😍 Nível de lindo → .lindo
+┣⟫ 💀 Matar → .matar
+┣⟫ 🦷 Mordida → .mordida
+┣⟫ 🤓 Nível de nerd → .nerd
+┣⟫ 🗯️ Patada → .patada
+┣⟫ 😉 Piscar → .piscar
+┣⟫ 💰 Nível de rico → .rico
+┣⟫ 😂 Rir → .rir
+┣⟫ 🎲 Roleta russa → .roletarussa
+┣⟫ 🥷 Roubar LunarCoins → .roubar
+┣⟫ 🤝 Segurar a mão → .segurar
+┣⟫ 💞 Ship → .ship
+┣⟫ 🗿 Nível de sigma → .sigma
+┣⟫ 👊 Soco → .soco
+┣⟫ 🙂 Sorrir → .sorrir
+┣⟫ 🍀 Nível de sortudo → .sortudo
+┣⟫ 🐍 Talarico do grupo → .talarico
+┣⟫ 👋 Tapa → .tapa
+┣⟫ 🤜 Toca aqui → .tocaai
+┣⟫ 🏅 Ranking aleatório → .topgado
+┣⟫ 🎤 Verdade → .verdade
+┣⟫ 🌀 Yeet → .yeet
+┣⟫ 🎞️ Buscar GIF → .gif
+┣⟫ 💌 Aceitar casamento → .aceitar
+┗━━━━━━━━━━━━⟫
+
+┏[ 🐴 CAVALOS E GALOS ]━━━━⟫
+┣⟫ 🐎 Loja de cavalos → .cavalos
+┣⟫ 🐔 Loja de galos → .galos
+┣⟫ 🛒 Comprar cavalo → .comprarcavalo
+┣⟫ 🛒 Comprar galo → .comprargalo
+┣⟫ 🏠 Estábulo → .estabulo
+┣⟫ 🏠 Galinheiro → .galinheiro
+┣⟫ 🔎 Meu cavalo → .meucavalo
+┣⟫ 🔎 Meu galo → .meugalo
+┣⟫ 🏋️ Treinar cavalo → .treinarcavalo
+┣⟫ 🏋️ Treinar galo → .treinargalo
+┣⟫ 🍎 Alimentar cavalo → .alimentarcavalo
+┣⟫ 🍎 Alimentar galo → .alimentargalo
+┣⟫ 🏁 Corrida de cavalos → .corridacavalo
+┣⟫ 🎶 Concurso de canto → .competirgalo
+┣⟫ 💸 Vender cavalo → .vendercavalo
+┣⟫ 💸 Vender galo → .vendergalo
+┣⟫ 🏆 Recordes → .animalrank
+┗━━━━━━━━━━━━⟫
+
+┏[ 🎨 FIGURINHAS E MÍDIA ]━━━━⟫
+┣⟫ 🖼️ Criar figurinha → .sticker
+┣⟫ ⭕ Figurinha circular → .stickercirculo
+┣⟫ ✍️ Figurinha com texto → .stickertexto
+┣⟫ 🔤 Figurinha estilo Brat → .ttp
+┣⟫ 🎬 Figurinha com áudio → .figaudio
+┣⟫ 🎙️ Lunar falando (PTT) → .fala
+┣⟫ 🎵 Vídeo para MP3 → .tomp3
+┣⟫ ⚡ Acelerar mídia → .acelerar
+┣⟫ 🔊 Aumentar volume → .volume
+┣⟫ 🖼️ Desfocar imagem → .blur
+┣⟫ 🪞 Espelhar imagem → .espelhar
+┣⟫ 🔄 Girar imagem → .girar
+┣⟫ 🌗 Inverter cores → .invert
+┣⟫ ⚫ Preto e branco → .pb
+┣⟫ 🧽 Remover fundo → .removebg
+┣⟫ 🎨 Filtro anime → .toanime
+┣⟫ 😂 Meme → .meme
+┣⟫ 🎨 Gerar imagem IA → .fotoia
+┣⟫ 🎨 Gerar imagem IA 2 → .fotoia2
+┗━━━━━━━━━━━━⟫
+
+┏[ 📥 DOWNLOADS ]━━━━⟫
+┣⟫ 🔗 Baixar link → .baixar
+┣⟫ ▶️ YouTube vídeo → .ytmp4
+┣⟫ 🎧 YouTube áudio → .play
+┣⟫ 🔍 YouTube busca → .ytsearch
+┣⟫ 🎵 TikTok → .tiktok
+┣⟫ 📸 Instagram → .instagram
+┣⟫ 📘 Facebook → .facebook
+┣⟫ 🐦 X/Twitter → .x
+┣⟫ 📌 Pinterest → .pinterest
+┣⟫ 🎬 Kwai → .kwai
+┗━━━━━━━━━━━━⟫
+
+┏[ 🖼️ IMAGENS ALEATÓRIAS ]━━━━⟫
+┣⟫ 🐱 Gato → .gato
+┣⟫ 🐶 Cachorro → .cachorro
+┣⟫ 🐦 Pássaro → .bird
+┣⟫ 🦆 Pato → .duck
+┣⟫ 🦊 Raposa → .fox
+┣⟫ 🐼 Panda → .panda
+┣⟫ 🐨 Coala → .koala
+┣⟫ 🦘 Canguru → .kangaroo
+┣⟫ ☕ Café → .coffee
+┣⟫ 🤗 Abraço anime → .hugimg
+┣⟫ 😘 Beijo anime → .kissimg
+┣⟫ 🐾 Neko → .neko
+┣⟫ 💮 Waifu → .waifu
+┗━━━━━━━━━━━━⟫
+
+┏[ 🧰 UTILIDADES ]━━━━⟫
+┣⟫ 📋 Menu → .menu
+┣⟫ 👤 Perfil → .perfil
+┣⟫ 💰 Saldo → .saldo
+┣⟫ 📈 Nível → .level
+┣⟫ 🏆 Ranking → .rank
+┣⟫ 🎁 Daily → .daily
+┣⟫ 💼 Trabalhar → .trabalhar
+┣⟫ 💸 Pagar → .pagar
+┣⟫ 🛒 Loja → .loja
+┣⟫ 🌙 AFK → .afk
+┣⟫ 🆔 Meu ID → .meuid
+┣⟫ 👑 Quem é o dono → .quemdono
+┣⟫ ⏱️ Ping → .ping
+┣⟫ 📡 Ping host → .pinghost
+┣⟫ 🕐 Data e hora → .data
+┣⟫ 🧮 Calculadora → .calcular
+┣⟫ 🎂 Idade → .idade
+┣⟫ 🔤 Contar caracteres → .contar
+┣⟫ 🔠 Maiúsculas → .maiuscula
+┣⟫ 🔡 Minúsculas → .minuscula
+┣⟫ 🔁 Inverter texto → .invertertexto
+┣⟫ 🪞 Palíndromo → .palindromo
+┣⟫ 🔐 Base64 → .base64
+┣⟫ 🔓 Decodificar Base64 → .deb64
+┣⟫ 0️⃣ Binário → .binario
+┣⟫ 🔢 De binário → .frombinario
+┣⟫ #️⃣ Hexadecimal → .hex
+┣⟫ 📡 Morse → .morse
+┣⟫ 🔤 ASCII → .ascii
+┣⟫ 🆔 UUID → .uuid
+┣⟫ 🔑 Senha → .gerarsenha
+┣⟫ 📛 Nome aleatório → .gerarnome
+┣⟫ 🧑‍💻 User-Agent → .useragent
+┣⟫ 😀 Emoji → .emoji
+┣⟫ 📄 Lorem Ipsum → .lorem
+┣⟫ 🔗 Encurtar URL → .encurtar
+┣⟫ 📱 QR Code → .qrcode
+┣⟫ 📮 CEP → .cep
+┣⟫ 🏢 CNPJ → .cnpj
+┣⟫ ☎️ DDD → .ddd
+┣⟫ 🌦️ Clima → .clima
+┣⟫ 💵 Cotação → .cotacao
+┣⟫ 🪙 Cripto → .crypto
+┣⟫ 🌐 IP → .ipinfo
+┣⟫ 🐙 GitHub → .github
+┣⟫ 📚 Wikipedia → .wiki
+┣⟫ 🎌 Anime → .anime
+┣⟫ 📺 Série → .serie
+┣⟫ 🐉 Pokémon → .pokemon
+┣⟫ 🎵 Que música? → .quemusica
+┣⟫ 🎤 Transcrever áudio → .transcrever
+┣⟫ 🌍 Traduzir → .traduzir
+┣⟫ 📝 Resumir conversa → .resumir
+┣⟫ 💡 Fato curioso → .fato
+┣⟫ 😂 Piada → .piada
+┣⟫ 💬 Frase → .frase
+┣⟫ 🧠 Conselho → .conselho
+┣⟫ 🎲 Chance → .chance
+┣⟫ 🎉 Sorteio → .sorteio
+┣⟫ 📊 Enquete → .enquete
+┣⟫ ⏰ Lembrete → .lembrete
+┣⟫ 📅 Feriado → .feriado
+┣⟫ 💬 Autoreply → .autoreply
+┣⟫ 📖 Ajuda autoreply → .autoreplyfaq
+┣⟫ 🧞 Simi falar → .simifalar
+┣⟫ 👁️ Revelar mídia → .revela
+┣⟫ 🔑 Aluguel do grupo → .aluguel
+┣⟫ 🤖 Status da IA → .aistatus
+┣⟫ 📣 Marcar todos → .tagall
+┗━━━━━━━━━━━━⟫
+
+┏[ 🤖 IA ]━━━━⟫
+┣⟫ 🧠 Lunar (Gemini) → .ia
+┣⟫ 🐋 DeepSeek → .deepseek
+┣⟫ 🔌 Provedores → .iaprov
+┗━━━━━━━━━━━━⟫
+
+┏[ 🛡️ GRUPO E PROTEÇÃO ]━━━━⟫
+┣⟫ 👥 Info do grupo → .grupo
+┣⟫ 🛡️ Proteções ativas → .protecoes
+┣⟫ 🖼️ Anti-imagem → .antiimg 1/0
+┣⟫ 🎙️ Anti-áudio → .antiaudio 1/0
+┣⟫ 🎬 Anti-vídeo → .antivideo 1/0
+┣⟫ 📄 Anti-documento → .antidoc 1/0
+┣⟫ 🧩 Anti-figurinha → .antisticker 1/0
+┣⟫ 📇 Anti-contato → .anticontato 1/0
+┣⟫ 🛍️ Anti-catálogo → .anticatalogo 1/0
+┣⟫ 📍 Anti-localização → .antiloc 1/0
+┣⟫ 🔗 Anti-link de grupo → .antilinkgp 1/0
+┣⟫ 🔗 Anti-link rígido → .antilinkhard 1/0
+┣⟫ 🔗 Antilink → .antilink 1/0
+┣⟫ 🌊 Antiflood → .antiflood 1/0
+┣⟫ 📣 Anti-todos → .antitodos 1/0
+┣⟫ 👁️ Antidelete → .antidelete 1/0
+┣⟫ 🧿 Antifake → .antifake 1/0
+┣⟫ 🧪 Antiproc → .antiproc 1/0
+┣⟫ 👁️ ViewOnce → .viewonce 1/0
+┣⟫ 🎉 Modo Resenha → .resenha 1/0
+┣⟫ 🧞 Simi → .simi 1/0
+┣⟫ 📊 Status do Simi → .simistatus
+┣⟫ 🧹 Limpar Simi → .similimpar
+┣⟫ 🚫 Palavrões → .palavrao
+┣⟫ 👋 Boas-vindas → .bemvindo 1/0
+┣⟫ 🔒 Fechar grupo → .fechar
+┣⟫ 🔓 Abrir grupo → .abrir
+┣⟫ 🕒 Agendar fechamento → .agendafechar
+┣⟫ ❌ Cancelar agendamento → .agendafechar_cancelar
+┣⟫ 📌 Marcar todos → .marcar
+┣⟫ 🤫 Hidetag → .hidetag
+┣⟫ 🧹 Limpar chat → .limpar
+┣⟫ 🔗 Link do grupo → .link
+┣⟫ ♻️ Revogar link → .revogar
+┣⟫ 👑 Promover → .promover
+┣⟫ ⬇️ Rebaixar → .rebaixar
+┣⟫ 👢 Banir → .ban
+┣⟫ ➕ Adicionar → .banadd
+┣⟫ 🚫 Blacklist → .blacklist
+┣⟫ ✅ Remover da blacklist → .unban
+┣⟫ 🔇 Mutar → .mute
+┣⟫ ⏱️ Mutar por tempo → .mutetempo
+┣⟫ 🔊 Desmutar → .unmute
+┣⟫ 📋 Mutados → .listmutes
+┣⟫ ⚠️ Advertir → .warn
+┣⟫ ✅ Remover advertência → .unwarn
+┣⟫ 📋 Advertências → .listwarn
+┣⟫ 🗑️ Apagar mensagem → .apagar
+┣⟫ 📝 Nome do grupo → .setnomegrupo
+┣⟫ 📝 Descrição → .setdesc
+┣⟫ 👮 Admins → .listadmin
+┣⟫ 👥 Membros → .listonline
+┗━━━━━━━━━━━━⟫
+
+┏[ 👑 DONO ]━━━━⟫
+┣⟫ ➕ Add dono → .adddono
+┣⟫ ➖ Del dono → .deldono
+┣⟫ 📋 Donos → .listdono
+┣⟫ 💎 Add VIP → .addvip
+┣⟫ 💎 Del VIP → .delvip
+┣⟫ 📋 VIPs → .listvip
+┣⟫ 📣 Broadcast → .bcgrupo
+┣⟫ 🚫 Bloquear → .block
+┣⟫ ✅ Desbloquear → .unblock
+┣⟫ 🚪 Entrar por link → .join
+┣⟫ 🚪 Sair do grupo → .sair
+┣⟫ 📋 Listar grupos → .listgrupos
+┣⟫ 📜 Logs → .logs
+┣⟫ 🔄 Reiniciar → .reiniciar
+┣⟫ 📊 Status → .status
+┣⟫ 🔣 Prefixo → .setprefix
+┣⟫ 🏷️ Nome do bot → .setnome
+┣⟫ 📝 Bio do bot → .setbio
+┣⟫ 💰 Modo aluguel → .modoaluguel
+┣⟫ 📋 Aluguéis → .listalugueis
+┣⟫ ✅ Ativar grupo → .ativar_grupo
+┣⟫ ❌ Desativar grupo → .desativar_grupo
+┣⟫ 🧩 Conflitos → .conflitos
+┗━━━━━━━━━━━━⟫
+
+┏[ 📚 EXTRAS ]━━━━⟫
+┣⟫ 🧠 Lembranças → .lembrancas
+┣⟫ 🧹 Esquecer → .esquecer
+┣⟫ 🎓 Dica de estudo → .dicaestudo
+┣⟫ 🃏 Flashcards → .flashcard
+┣⟫ 📝 Resumo Feynman → .resumo
+┣⟫ 💹 Juros compostos → .juros
+┣⟫ 📊 Regra 50/30/20 → .regra503020
+┣⟫ 🏦 Reserva de emergência → .reserva
+┣⟫ 💧 Meta de água → .agua
+┣⟫ ⚖️ IMC → .imc
+┣⟫ 😴 Dica de sono → .dicasono
+┣⟫ 💼 Carreira → .carreira
+┣⟫ ✅ Checklist → .checklist
+┣⟫ 📅 Reuniões → .dicasreuniao
+┣⟫ ✉️ E-mail profissional → .emailpro
+┣⟫ 🎯 Meta SMART → .meta
+┣⟫ 🔥 Motivação → .motivacaotrabalho
+┣⟫ ⏲️ Pomodoro → .pomodoro
+┣⟫ ⚡ Produtividade → .produtividade
+┣⟫ 🤖 Bot info → .botinfo
+┣⟫ 💛 Créditos → .criador
+┗━━━━━━━━━━━━⟫
+
+┏[ 🔞 ADULTO ]━━━━⟫
+┣⟫ 🔞 Conteúdo +18 (VIP) → .nsfw
+┗━━━━━━━━━━━━⟫
+
+💡 Digite *menu <categoria>* para filtrar.
+📚 *menu* mostra os comandos de uma vez.
+🔎 *menu <comando>* explica um comando.
+
+> Lunar Bot • feito com 💛
