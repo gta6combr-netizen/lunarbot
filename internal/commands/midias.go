@@ -13,6 +13,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -443,6 +444,22 @@ func runFFmpeg(ctx *Context, inData []byte, inExt, outExt string, args []string)
 	return os.ReadFile(outPath)
 }
 
+// probeMediaDuration devolve a duração em segundos (0 se não conseguir ler).
+func probeMediaDuration(ctx *Context, data []byte, ext string) float64 {
+	inPath := filepath.Join(ctx.Config.RootDir, "temp", fmt.Sprintf("probe_%d.%s", time.Now().UnixNano(), ext))
+	if err := os.WriteFile(inPath, data, 0644); err != nil {
+		return 0
+	}
+	defer os.Remove(inPath)
+	out, err := exec.Command("ffprobe", "-v", "error", "-show_entries", "format=duration",
+		"-of", "default=noprint_wrappers=1:nokey=1", inPath).Output()
+	if err != nil {
+		return 0
+	}
+	d, _ := strconv.ParseFloat(strings.TrimSpace(string(out)), 64)
+	return d
+}
+
 func registerMidias(r *Registry) {
 	r.Register(&Command{
 		Name: "sticker", Aliases: []string{"s", "fig", "figurinha", "stickerwm"}, Category: "midias",
@@ -664,6 +681,20 @@ func registerMidias(r *Registry) {
 			ctx.React("🔊")
 
 			if kind == "video" {
+				// Figurinha do WhatsApp só aceita até ~10s. Acima disso manda
+				// como vídeo normal (até 30s), senão vira figurinha que não abre.
+				if dur := probeMediaDuration(ctx, data, "mp4"); dur > 10.5 {
+					video, err := runFFmpeg(ctx, data, "mp4", "mp4", []string{
+						"-t", "30",
+						"-vf", "scale='min(720,iw)':-2",
+						"-c:v", "libx264", "-preset", "veryfast", "-crf", "28",
+						"-c:a", "aac", "-b:a", "64k", "-movflags", "+faststart",
+					})
+					if err != nil {
+						return ctx.Reply("❌ Erro ao preparar vídeo: " + err.Error())
+					}
+					return ctx.SendVideo(video, "🎬 Vídeo com mais de 10s não cabe em figurinha. Enviei como vídeo (até 30s).", false)
+				}
 				// WhatsApp: figurinha animada tem limite de ~500KB e ~10s.
 				// Prioridade: manter 30fps. Primeiro reduz tamanho/qualidade;
 				// só cai o fps se nem no menor tamanho couber no limite.
@@ -689,7 +720,7 @@ func registerMidias(r *Registry) {
 						filter = crop + "," + filter
 					}
 					out, err := runFFmpeg(ctx, data, "mp4", "webp", []string{
-						"-t", "8",
+						"-t", "10",
 						"-vf", filter,
 						"-vcodec", "libwebp", "-lossless", "0", "-compression_level", "2",
 						"-q:v", fmt.Sprintf("%d", a.qv), "-loop", "0", "-an",

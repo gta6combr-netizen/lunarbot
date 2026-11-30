@@ -574,16 +574,17 @@ func (c *Client) SendVideo(to types.JID, data []byte, caption string, gifPlaybac
 	}
 	_, err = c.wa.SendMessage(context.Background(), to, &waE2E.Message{
 		VideoMessage: &waE2E.VideoMessage{
-			Caption:       proto.String(caption),
-			Mimetype:      proto.String("video/mp4"),
-			GifPlayback:   proto.Bool(gifPlayback),
-			URL:           proto.String(up.URL),
-			DirectPath:    proto.String(up.DirectPath),
-			MediaKey:      up.MediaKey,
-			FileEncSHA256: up.FileEncSHA256,
-			FileSHA256:    up.FileSHA256,
-			FileLength:    proto.Uint64(uint64(len(data))),
-			ContextInfo:   c.quotedContext(quoted, mentions),
+			Caption:           proto.String(caption),
+			Mimetype:          proto.String("video/mp4"),
+			GifPlayback:       proto.Bool(gifPlayback),
+			URL:               proto.String(up.URL),
+			DirectPath:        proto.String(up.DirectPath),
+			MediaKey:          up.MediaKey,
+			FileEncSHA256:     up.FileEncSHA256,
+			FileSHA256:        up.FileSHA256,
+			FileLength:        proto.Uint64(uint64(len(data))),
+			MediaKeyTimestamp: proto.Int64(time.Now().Unix()),
+			ContextInfo:       c.quotedContext(quoted, mentions),
 		},
 	})
 	return err
