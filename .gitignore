@@ -3,8 +3,13 @@
 /nyxbot
 *.exe
 
-# Runtime WAL/temp files (session .db files are tracked)
+# Runtime databases hold the WhatsApp session keys and bot data; never track
+database/*.db
 database/*.db-shm
 database/*.db-wal
 temp/*
 !temp/.gitkeep
+
+# Local config holds API keys; only the placeholder example is tracked
+config/config.json
+config/config.local.json
