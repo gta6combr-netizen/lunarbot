@@ -50,6 +50,46 @@ func mediaGuard(m *waE2E.Message) (feature, label string) {
 	return "", ""
 }
 
+// aiDownloadCmds are the commands that dump a file into the chat. When the
+// persona asks for one of them without anyone requesting a download, the group
+// eats an extra card plus audio for free — that is how Lunar answered a shared
+// song with a stray .play of a track that did not exist ("Áudio do YouTube").
+var aiDownloadCmds = map[string]bool{
+	"play": true, "ytmp4": true, "ytsearch": true, "pinterest": true,
+	"tomp3": true, "tiktok": true, "instagram": true, "facebook": true,
+	"x": true, "kwai": true, "baixar": true,
+}
+
+// aiDownloadBlocked reports whether a download the persona asked for must be
+// dropped: the member just shared media (audio, video, image, sticker,
+// document) and asked for nothing, so they are showing it, not requesting a
+// copy. Real requests arrive earlier — parseNaturalCommand ("lunar toca ...")
+// handles them before the persona runs, and a pasted link keeps the download.
+func aiDownloadBlocked(evt *events.Message, body, cmdName string) bool {
+	if !aiDownloadCmds[cmdName] {
+		return false
+	}
+	u := unwrapMsg(evt.Message)
+	if u == nil {
+		return false
+	}
+	shared := u.AudioMessage != nil || u.VideoMessage != nil ||
+		u.ImageMessage != nil || u.StickerMessage != nil || u.DocumentMessage != nil
+	if !shared {
+		return false
+	}
+	if linkRE.MatchString(body) {
+		return false
+	}
+	lower := strings.ToLower(body)
+	for _, ask := range []string{"toca", "play", "baixa", "download", "salva", "extrai", "me manda", "manda o", "quero ouvir"} {
+		if strings.Contains(lower, ask) {
+			return false
+		}
+	}
+	return true
+}
+
 func (c *Client) seenMessage(id string) bool {
 	if id == "" {
 		return false
@@ -575,7 +615,11 @@ func (c *Client) handleMessage(evt *events.Message) {
 			}
 			if aiCmd, aiArgs, aiQ := c.replyAsLunar(evt, evt.Info.PushName, body, isDono); aiCmd != "" {
 				if cmd := c.registry.Get(aiCmd); cmd != nil {
-					c.executeCommand(evt, cmd, chat, permSender, isGroup, isDono, isAdmin, isSuperAdmin, isBotAdmin, isVip, groupInfo, groupName, prefix, aiCmd, aiArgs, aiQ, body)
+					if aiDownloadBlocked(evt, body, cmd.Name) {
+						logger.Yellow("[Lunar CMD] %s ignorado: mídia recebida sem pedido de download", cmd.Name)
+					} else {
+						c.executeCommand(evt, cmd, chat, permSender, isGroup, isDono, isAdmin, isSuperAdmin, isBotAdmin, isVip, groupInfo, groupName, prefix, aiCmd, aiArgs, aiQ, body)
+					}
 				}
 			}
 		}

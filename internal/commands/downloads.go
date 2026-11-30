@@ -86,7 +86,9 @@ func playInfoCard(greeting, requester string, meta ytMeta) string {
 		fmt.Fprintf(&b, "↳ 『 @%s 』 - ♪\n", requester)
 	}
 	b.WriteString("\n⸺͟͞ꪶ𝚒𝚗𝚏𝚘𝚛𝚖𝚊çõ𝚎𝚜᭄ 🎁 ↴\n\n")
-	fmt.Fprintf(&b, "⋮ ⌗ ┆🎯 Título › %s\n", meta.Title)
+	if meta.Title != "" {
+		fmt.Fprintf(&b, "⋮ ⌗ ┆🎯 Título › %s\n", meta.Title)
+	}
 	if meta.Published != "" {
 		fmt.Fprintf(&b, "⋮ ⌗ ┆📅 Postado › %s\n", meta.Published)
 	}
@@ -237,13 +239,13 @@ func fetchYouTubeMeta(videoID string) ytMeta {
 		}
 	}
 
-	if meta.Title == "" {
-		meta.Title = "Áudio do YouTube"
-	}
 	if len([]rune(meta.Description)) > 350 {
 		r := []rune(meta.Description)
 		meta.Description = string(r[:350]) + "..."
 	}
+	// Title stays empty when YouTube does not answer. A made-up label ("Áudio
+	// do YouTube") looked like a real song in the card; the caller falls back to
+	// the query the user actually typed.
 	return meta
 }
 
@@ -388,6 +390,9 @@ func registerDownloads(r *Registry) {
 
 			// Info card first, so something appears immediately.
 			if mr := <-metaCh; vid != "" {
+				if mr.meta.Title == "" && !strings.HasPrefix(strings.ToLower(strings.TrimSpace(ctx.Q)), "http") {
+					mr.meta.Title = strings.TrimSpace(ctx.Q)
+				}
 				card := playInfoCard(playGreeting(time.Now()), ctx.PushName, mr.meta)
 				if len(mr.thumb) > 0 {
 					_ = ctx.SendImage(mr.thumb, card)
