@@ -350,7 +350,7 @@ func registerResenha(r *Registry) {
 				pct := randInt(0, 100)
 				bar := strings.Repeat("█", pct/10) + strings.Repeat("░", 10-(pct/10))
 				cap := fmt.Sprintf("%s %s é *%d%% %s*!\n[%s]", ms.Emoji, mentionTag(target), pct, ms.Label, bar)
-				img, err := renderMeterCard("MEDIDOR: "+strings.ToUpper(ms.Label), "@"+target.User, pct, fmt.Sprintf("%s é %d%% %s!", target.User, pct, ms.Label), colPurple)
+				img, err := renderMeterCard(ctx.Config.RootDir, "MEDIDOR: "+strings.ToUpper(ms.Label), "@"+target.User, pct, fmt.Sprintf("%s é %d%% %s!", target.User, pct, ms.Label), colPurple)
 				return sendCard(ctx, img, err, cap, target.String())
 			},
 		})

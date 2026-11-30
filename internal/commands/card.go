@@ -376,47 +376,80 @@ func renderForcaCard(wordMask string, errs, maxErrs int, used, status string) ([
 	return encodePNG(img)
 }
 
-func renderMeterCard(title, target string, pct int, subline string, accent color.RGBA) ([]byte, error) {
+// renderMeterCard desenha o medidor sobre o template neon roxo
+// (assets/meter-bg.jpg). Sem o template, cai num card sólido equivalente.
+func renderMeterCard(rootDir, title, target string, pct int, subline string, accent color.RGBA) ([]byte, error) {
 	if pct < 0 {
 		pct = 0
 	}
 	if pct > 100 {
 		pct = 100
 	}
-	w, h := 840, 360
-	img := image.NewRGBA(image.Rect(0, 0, w, h))
-	fillRect(img, 0, 0, w, h, colBG)
-	fillRoundedRect(img, 24, 24, w-48, h-48, 22, accent)
-	fillRoundedRect(img, 27, 27, w-54, h-54, 20, colCard)
 
-	fTitle := makeFace(true, 30)
-	fPct := makeFace(true, 56)
-	fSub := makeFace(false, 24)
+	w, h := 1000, 560
+	var img *image.RGBA
+	for _, name := range []string{"meter-bg.jpg", "meter-bg.png"} {
+		raw, err := os.ReadFile(filepath.Join(rootDir, "assets", name))
+		if err != nil {
+			continue
+		}
+		src, _, err := image.Decode(bytes.NewReader(raw))
+		if err != nil {
+			continue
+		}
+		b := src.Bounds()
+		w, h = b.Dx(), b.Dy()
+		img = image.NewRGBA(image.Rect(0, 0, w, h))
+		draw.Draw(img, img.Bounds(), src, b.Min, draw.Src)
+		break
+	}
+	if img == nil {
+		img = image.NewRGBA(image.Rect(0, 0, w, h))
+		fillRect(img, 0, 0, w, h, colBG)
+		fillRoundedRect(img, 20, 20, w-40, h-40, 24, accent)
+		fillRoundedRect(img, 24, 24, w-48, h-48, 22, colCardDark)
+	}
+
+	fTitle := makeFace(true, float64(h)*0.034)
+	fPct := makeFace(true, float64(h)*0.076)
+	fName := makeFace(true, float64(h)*0.046)
+	fSub := makeFace(false, float64(h)*0.033)
 	defer func() {
-		for _, f := range []font.Face{fTitle, fPct, fSub} {
+		for _, f := range []font.Face{fTitle, fPct, fName, fSub} {
 			if f != nil {
 				_ = f.Close()
 			}
 		}
 	}()
 
-	drawText(img, fTitle, 56, 86, colText, stripEmojiForFont(title))
-	drawText(img, fSub, 56, 128, colMuted, stripEmojiForFont(target))
-	drawText(img, fPct, w-210, 125, accent, fmt.Sprintf("%d%%", pct))
+	// violeta claro: mantém contraste sobre o fundo roxo do template
+	bright := color.RGBA{216, 180, 254, 255}
 
-	// Progress bar
-	barX, barY, barW, barH := 56, 175, w-112, 34
-	fillRoundedRect(img, barX, barY, barW, barH, 14, colCardDark)
-	fillW := (barW * pct) / 100
-	if fillW < 28 && pct > 0 {
-		fillW = 28
+	// Caixa superior direita: título do medidor e, abaixo, o % grande.
+	col := int(float64(w) * 0.635)
+	drawText(img, fTitle, col, int(float64(h)*0.275), colText, stripEmojiForFont(strings.ToUpper(title)))
+	drawText(img, fPct, col, int(float64(h)*0.375), bright, fmt.Sprintf("%d%%", pct))
+
+	// Barra central: é a própria trilha do percentual, com o alvo por cima.
+	tx0 := int(float64(w) * 0.052)
+	tx1 := int(float64(w) * 0.963)
+	ty0 := int(float64(h) * 0.483)
+	ty1 := int(float64(h) * 0.607)
+	trackW, trackH := tx1-tx0, ty1-ty0
+	radius := trackH / 2
+	fillRoundedRect(img, tx0, ty0, trackW, trackH, radius, colCardDark)
+	fillW := trackW * pct / 100
+	if pct > 0 && fillW < trackH {
+		fillW = trackH
 	}
 	if fillW > 0 {
-		fillRoundedRect(img, barX, barY, fillW, barH, 14, accent)
+		fillRoundedRect(img, tx0, ty0, fillW, trackH, radius, accent)
 	}
+	drawText(img, fName, int(float64(w)*0.075), int(float64(h)*0.568), colText, stripEmojiForFont(target))
 
+	// Barra inferior: resultado por extenso, ao lado do check.
 	if subline != "" {
-		drawText(img, fSub, 56, 265, colText, stripEmojiForFont(subline))
+		drawText(img, fSub, int(float64(w)*0.142), int(float64(h)*0.79), colMuted, stripEmojiForFont(subline))
 	}
 	return encodePNG(img)
 }
