@@ -24,6 +24,11 @@ type ytMeta struct {
 	ThumbURL    string
 }
 
+// playNoticeDelay is how long .play waits for the audio before posting a
+// "preparing" note. Cache hits come back almost instantly and don't need it;
+// a real download exceeds this, so the chat gets a heads-up instead of dead air.
+const playNoticeDelay = 2500 * time.Millisecond
+
 // formatViews turns 232917 into 232.917 (pt-BR thousands separator).
 func formatViews(n int64) string {
 	s := strconv.FormatInt(n, 10)
@@ -247,7 +252,16 @@ func registerDownloads(r *Registry) {
 				}
 			}
 
-			res := <-audioCh
+			// Wait for the audio, but don't leave the chat in silence: if it
+			// isn't ready quickly, post a "preparing" note right below the info
+			// card, then drop the audio itself underneath that.
+			var res audioRes
+			select {
+			case res = <-audioCh:
+			case <-time.After(playNoticeDelay):
+				_ = ctx.Reply("🎵 *Preparando o áudio...*")
+				res = <-audioCh
+			}
 			if res.err != nil || len(res.data) == 0 {
 				msg := "falha ao baixar"
 				if res.err != nil {
@@ -255,7 +269,6 @@ func registerDownloads(r *Registry) {
 				}
 				return ctx.Reply("❌ Erro ao baixar: " + msg)
 			}
-			_ = ctx.Reply("⏳ Preparando o áudio...")
 			return ctx.SendAudio(res.data, false)
 		},
 	})
