@@ -55,23 +55,29 @@ func FindAudioFromYtDlp(rootDir, query string) ([]byte, error) {
 	term := sanitizePlayTerm(query)
 	cookieArgs := resolveCookieArgs(rootDir)
 
-	clients := []string{"tv_embedded", "mweb", "android", "web", "tv"}
+	clients := []string{"tv_embedded", "android", "web"}
 	if len(cookieArgs) == 0 {
 		clients = append(clients, "ios")
+	}
+
+	runYtDlp := func(a []string) ([]byte, error) {
+		cctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+		defer cancel()
+		return exec.CommandContext(cctx, "yt-dlp", a...).CombinedOutput()
 	}
 
 	var lastErr error
 	for _, client := range clients {
 		outTmpl := filepath.Join(rootDir, "temp", fmt.Sprintf("play_%d.%%(ext)s", time.Now().UnixNano()))
 		args := append([]string{}, cookieArgs...)
-		args = append(args, "--extractor-args", "youtube:player_client="+client,
+		args = append(args, "--socket-timeout", "10", "--extractor-args", "youtube:player_client="+client,
 			"-f", "bestaudio/best", "-x", "--audio-format", "mp3", "--max-filesize", "25M",
 			"-o", outTmpl, term)
-		out, err := exec.Command("yt-dlp", args...).CombinedOutput()
+		out, err := runYtDlp(args)
 		if err != nil && isYtDlpRetryableError(string(out)) {
 			if px := ytProxyPool.NextProxy(); px != "" {
 				pxArgs := append([]string{"--proxy", px}, args...)
-				if pxOut, pxErr := exec.Command("yt-dlp", pxArgs...).CombinedOutput(); pxErr == nil {
+				if pxOut, pxErr := runYtDlp(pxArgs); pxErr == nil {
 					out, err = pxOut, nil
 				} else {
 					ytProxyPool.MarkBad(px)
