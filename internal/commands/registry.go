@@ -145,6 +145,7 @@ func RegisterAll(r *Registry) {
 	registerMidias(r)
 	registerDownloads(r)
 	registerTojiPack(r)
+	registerTojiAdmPack(r)
 	registerExtras(r)
 	registerResenha(r)
 	registerSimi(r)
