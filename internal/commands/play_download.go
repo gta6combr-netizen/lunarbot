@@ -75,7 +75,8 @@ func FindAudioFromYtDlp(rootDir, query string) ([]byte, error) {
 	for _, client := range clients {
 		outTmpl := filepath.Join(rootDir, "temp", fmt.Sprintf("play_%d.%%(ext)s", time.Now().UnixNano()))
 		args := append([]string{}, cookieArgs...)
-		args = append(args, "--socket-timeout", "10", "--extractor-args", "youtube:player_client="+client,
+		args = append(args, "--socket-timeout", "10", "--retries", "1", "--extractor-retries", "1",
+			"--extractor-args", "youtube:player_client="+client,
 			"-f", "bestaudio/best", "-x", "--audio-format", "mp3", "--max-filesize", "25M",
 			"-o", outTmpl, term)
 		out, err := runYtDlp(args)
@@ -86,7 +87,6 @@ func FindAudioFromYtDlp(rootDir, query string) ([]byte, error) {
 					out, err = pxOut, nil
 				} else {
 					ytProxyPool.MarkBad(px)
-					out, err = pxOut, pxErr
 				}
 			}
 		}

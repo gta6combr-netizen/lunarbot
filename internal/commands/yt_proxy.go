@@ -79,9 +79,9 @@ func (p *proxyPool) refreshLocked() {
 	client := &http.Client{Timeout: 6 * time.Second}
 	var collected []string
 
-	// 1. ProxyScrape (HTTP + SOCKS5)
-	for _, proto := range []string{"http", "socks5"} {
-		u := fmt.Sprintf("https://api.proxyscrape.com/v2/?request=displayproxies&protocol=%s&timeout=5000&country=all&ssl=all&anonymity=all", proto)
+	// 1. ProxyScrape (SOCKS5 + HTTPS-capable HTTP)
+	for _, proto := range []string{"socks5", "http"} {
+		u := fmt.Sprintf("https://api.proxyscrape.com/v2/?request=displayproxies&protocol=%s&timeout=5000&country=all&ssl=yes&anonymity=elite", proto)
 		if body, err := fetchText(client, u); err == nil {
 			for _, line := range strings.Split(body, "\n") {
 				line = strings.TrimSpace(line)
