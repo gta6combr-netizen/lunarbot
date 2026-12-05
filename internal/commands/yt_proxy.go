@@ -181,3 +181,74 @@ func UpdateYtDlp() error {
 	}
 	return exec.Command("yt-dlp", "-U").Run()
 }
+
+func extractYouTubeID(raw string) string {
+	raw = strings.TrimSpace(raw)
+	if len(raw) == 11 && !strings.ContainsAny(raw, " /:?&=") {
+		return raw
+	}
+	for _, marker := range []string{"v=", "youtu.be/", "/shorts/", "/embed/"} {
+		if idx := strings.Index(raw, marker); idx != -1 {
+			rest := raw[idx+len(marker):]
+			if cut := strings.IndexAny(rest, "?&#/"); cut != -1 {
+				rest = rest[:cut]
+			}
+			if len(rest) == 11 {
+				return rest
+			}
+		}
+	}
+	return ""
+}
+
+// downloadRapidYouTubeMP36 fetches MP3 audio via RapidAPI youtube-mp36.p.rapidapi.com.
+func downloadRapidYouTubeMP36(apiKey, query string) ([]byte, error) {
+	vid := extractYouTubeID(query)
+	if vid == "" || apiKey == "" {
+		return nil, fmt.Errorf("missing video id or key")
+	}
+	client := &http.Client{Timeout: 20 * time.Second}
+	req, err := http.NewRequest(http.MethodGet, "https://youtube-mp36.p.rapidapi.com/dl?id="+vid, nil)
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("x-rapidapi-key", apiKey)
+	req.Header.Set("x-rapidapi-host", "youtube-mp36.p.rapidapi.com")
+	resp, err := client.Do(req)
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		return nil, fmt.Errorf("youtube-mp36 status %d", resp.StatusCode)
+	}
+	var res struct {
+		Link   string `json:"link"`
+		Status string `json:"status"`
+		Msg    string `json:"msg"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&res); err != nil {
+		return nil, err
+	}
+	if res.Link == "" {
+		return nil, fmt.Errorf("youtube-mp36 empty link: %s", res.Msg)
+	}
+	dlReq, err := http.NewRequest(http.MethodGet, res.Link, nil)
+	if err != nil {
+		return nil, err
+	}
+	dlReq.Header.Set("User-Agent", "Mozilla/5.0")
+	dlResp, err := client.Do(dlReq)
+	if err != nil {
+		return nil, err
+	}
+	defer dlResp.Body.Close()
+	if dlResp.StatusCode < 200 || dlResp.StatusCode >= 300 {
+		return nil, fmt.Errorf("youtube-mp36 dl status %d", dlResp.StatusCode)
+	}
+	data, err := io.ReadAll(io.LimitReader(dlResp.Body, 25*1024*1024))
+	if err != nil || len(data) < 1024 {
+		return nil, fmt.Errorf("youtube-mp36 invalid audio")
+	}
+	return data, nil
+}

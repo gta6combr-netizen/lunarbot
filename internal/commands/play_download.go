@@ -51,6 +51,11 @@ func SearchYouTubeIDViaYtDlp(query string) (string, error) {
 // FindAudioFromYtDlp retries across YouTube player clients; each can fail
 // independently due to bot checks or signature changes.
 func FindAudioFromYtDlp(rootDir, query string) ([]byte, error) {
+	if rapidKey := os.Getenv("RAPIDAPI_KEY"); rapidKey != "" {
+		if mp3, err := downloadRapidYouTubeMP36(rapidKey, query); err == nil && len(mp3) > 1024 {
+			return mp3, nil
+		}
+	}
 	_ = UpdateYtDlp()
 	term := sanitizePlayTerm(query)
 	cookieArgs := resolveCookieArgs(rootDir)
