@@ -54,6 +54,8 @@ func FindAudioFromYtDlp(rootDir, query string) ([]byte, error) {
 	if os.Getenv("COBALT_API_URL") != "" && strings.HasPrefix(query, "http") {
 		if mp3, err := DownloadCobalt(query, true, 25*1024*1024); err == nil && len(mp3) > 1024 {
 			return mp3, nil
+		} else if err != nil {
+			fmt.Printf("[Cobalt] fallback para yt-dlp: %v\n", err)
 		}
 	}
 	if rapidKey := os.Getenv("RAPIDAPI_KEY"); rapidKey != "" {
