@@ -51,14 +51,9 @@ func SearchYouTubeIDViaYtDlp(query string) (string, error) {
 // FindAudioFromYtDlp retries across YouTube player clients; each can fail
 // independently due to bot checks or signature changes.
 func FindAudioFromYtDlp(rootDir, query string) ([]byte, error) {
+	_ = UpdateYtDlp()
 	term := sanitizePlayTerm(query)
-	var cookieArgs []string
-	if rawCookies := os.Getenv("YOUTUBE_COOKIES"); rawCookies != "" {
-		cPath := filepath.Join(rootDir, "temp", "yt_cookies.txt")
-		if os.WriteFile(cPath, []byte(rawCookies), 0600) == nil {
-			cookieArgs = []string{"--cookies", cPath}
-		}
-	}
+	cookieArgs := resolveCookieArgs(rootDir)
 
 	var lastErr error
 	for _, client := range []string{"android", "web", "tv", "ios"} {
@@ -68,6 +63,17 @@ func FindAudioFromYtDlp(rootDir, query string) ([]byte, error) {
 			"-x", "--audio-format", "mp3", "--max-filesize", "25M",
 			"-o", outTmpl, term)
 		out, err := exec.Command("yt-dlp", args...).CombinedOutput()
+		if err != nil && isYtDlpRetryableError(string(out)) {
+			if px := ytProxyPool.NextProxy(); px != "" {
+				pxArgs := append([]string{"--proxy", px}, args...)
+				if pxOut, pxErr := exec.Command("yt-dlp", pxArgs...).CombinedOutput(); pxErr == nil {
+					out, err = pxOut, nil
+				} else {
+					ytProxyPool.MarkBad(px)
+					out, err = pxOut, pxErr
+				}
+			}
+		}
 		if err == nil {
 			pattern := strings.Replace(outTmpl, "%(ext)s", "*", 1)
 			matches, _ := filepath.Glob(pattern)
