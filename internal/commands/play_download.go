@@ -55,12 +55,17 @@ func FindAudioFromYtDlp(rootDir, query string) ([]byte, error) {
 	term := sanitizePlayTerm(query)
 	cookieArgs := resolveCookieArgs(rootDir)
 
+	clients := []string{"tv_embedded", "mweb", "android", "web", "tv"}
+	if len(cookieArgs) == 0 {
+		clients = append(clients, "ios")
+	}
+
 	var lastErr error
-	for _, client := range []string{"android", "web", "tv", "ios"} {
+	for _, client := range clients {
 		outTmpl := filepath.Join(rootDir, "temp", fmt.Sprintf("play_%d.%%(ext)s", time.Now().UnixNano()))
 		args := append([]string{}, cookieArgs...)
 		args = append(args, "--extractor-args", "youtube:player_client="+client,
-			"-x", "--audio-format", "mp3", "--max-filesize", "25M",
+			"-f", "bestaudio/best", "-x", "--audio-format", "mp3", "--max-filesize", "25M",
 			"-o", outTmpl, term)
 		out, err := exec.Command("yt-dlp", args...).CombinedOutput()
 		if err != nil && isYtDlpRetryableError(string(out)) {

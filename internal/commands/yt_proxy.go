@@ -169,7 +169,9 @@ func isYtDlpRetryableError(out string) bool {
 		strings.Contains(low, "http error 403") ||
 		strings.Contains(low, "http error 429") ||
 		strings.Contains(low, "timed out") ||
-		strings.Contains(low, "unable to download")
+		strings.Contains(low, "unable to download") ||
+		strings.Contains(low, "requested format is not available") ||
+		strings.Contains(low, "only images are available")
 }
 
 // UpdateYtDlp runs yt-dlp -U when explicitly requested via env YTDLP_AUTO_UPDATE=1.
