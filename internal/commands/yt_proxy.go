@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"os"
 	"os/exec"
@@ -46,6 +47,17 @@ func resolveCookieArgs(rootDir string) []string {
 // NextProxy returns a cached or freshly fetched free proxy (HTTP/SOCKS5) from
 // ProxyScrape, GimmeProxy, or Dahono, skipping recently failed proxies.
 func (p *proxyPool) NextProxy() string {
+	// Prefer local Cloudflare WARP wireproxy SOCKS5 if running
+	if conn, err := net.DialTimeout("tcp", "127.0.0.1:40000", 300*time.Millisecond); err == nil {
+		_ = conn.Close()
+		p.mu.Lock()
+		until, isBad := p.bad["socks5://127.0.0.1:40000"]
+		p.mu.Unlock()
+		if !isBad || time.Now().After(until) {
+			return "socks5://127.0.0.1:40000"
+		}
+	}
+
 	p.mu.Lock()
 	defer p.mu.Unlock()
 
