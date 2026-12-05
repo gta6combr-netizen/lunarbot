@@ -52,14 +52,22 @@ func SearchYouTubeIDViaYtDlp(query string) (string, error) {
 // independently due to bot checks or signature changes.
 func FindAudioFromYtDlp(rootDir, query string) ([]byte, error) {
 	term := sanitizePlayTerm(query)
+	var cookieArgs []string
+	if rawCookies := os.Getenv("YOUTUBE_COOKIES"); rawCookies != "" {
+		cPath := filepath.Join(rootDir, "temp", "yt_cookies.txt")
+		if os.WriteFile(cPath, []byte(rawCookies), 0600) == nil {
+			cookieArgs = []string{"--cookies", cPath}
+		}
+	}
+
 	var lastErr error
 	for _, client := range []string{"android", "web", "tv", "ios"} {
 		outTmpl := filepath.Join(rootDir, "temp", fmt.Sprintf("play_%d.%%(ext)s", time.Now().UnixNano()))
-		out, err := exec.Command("yt-dlp",
-			"--extractor-args", "youtube:player_client="+client,
+		args := append([]string{}, cookieArgs...)
+		args = append(args, "--extractor-args", "youtube:player_client="+client,
 			"-x", "--audio-format", "mp3", "--max-filesize", "25M",
-			"-o", outTmpl, term,
-		).CombinedOutput()
+			"-o", outTmpl, term)
+		out, err := exec.Command("yt-dlp", args...).CombinedOutput()
 		if err == nil {
 			pattern := strings.Replace(outTmpl, "%(ext)s", "*", 1)
 			matches, _ := filepath.Glob(pattern)
@@ -76,6 +84,21 @@ func FindAudioFromYtDlp(rootDir, query string) ([]byte, error) {
 			continue
 		}
 		lastErr = fmt.Errorf("player_client=%s: %v: %s", client, err, strings.TrimSpace(string(out)))
+	}
+	if rapidKey := os.Getenv("RAPIDAPI_KEY"); rapidKey != "" && strings.HasPrefix(term, "http") {
+		if rawVid, isImg, err := downloadRapidAllVideo(rapidKey, term); err == nil && !isImg && len(rawVid) > 1024 {
+			inP := filepath.Join(rootDir, "temp", fmt.Sprintf("rplay_%d.mp4", time.Now().UnixNano()))
+			outP := filepath.Join(rootDir, "temp", fmt.Sprintf("rplay_%d.mp3", time.Now().UnixNano()))
+			defer os.Remove(inP)
+			defer os.Remove(outP)
+			if os.WriteFile(inP, rawVid, 0644) == nil {
+				if exec.Command("ffmpeg", "-y", "-i", inP, "-vn", "-ab", "192k", outP).Run() == nil {
+					if mp3, err := os.ReadFile(outP); err == nil && len(mp3) > 1024 {
+						return mp3, nil
+					}
+				}
+			}
+		}
 	}
 	if lastErr == nil {
 		lastErr = fmt.Errorf("falha ao baixar áudio")
