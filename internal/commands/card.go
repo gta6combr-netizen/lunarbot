@@ -687,9 +687,25 @@ func consumeInventoryItem(inv []string, match string) ([]string, bool) {
 func renderProfileCard(name, jidTag string, coins, xp, needXP, level, wins, losses int64, spouse string, inv []string, avatar []byte) ([]byte, error) {
 	w, h := 880, 460
 	img := image.NewRGBA(image.Rect(0, 0, w, h))
-	fillRect(img, 0, 0, w, h, colBG)
-	fillRoundedRect(img, 24, 24, w-48, h-48, 24, colPurple)
-	fillRoundedRect(img, 27, 27, w-54, h-54, 22, colCard)
+	bgLoaded := false
+	if rawBG, err := os.ReadFile(filepath.Join("assets", "perfil_bg.jpg")); err == nil {
+		if srcBG, _, err := image.Decode(bytes.NewReader(rawBG)); err == nil {
+			sb := srcBG.Bounds()
+			for y := 0; y < h; y++ {
+				sy := sb.Min.Y + y*sb.Dy()/h
+				for x := 0; x < w; x++ {
+					sx := sb.Min.X + x*sb.Dx()/w
+					img.Set(x, y, srcBG.At(sx, sy))
+				}
+			}
+			bgLoaded = true
+		}
+	}
+	if !bgLoaded {
+		fillRect(img, 0, 0, w, h, colBG)
+		fillRoundedRect(img, 24, 24, w-48, h-48, 24, colPurple)
+		fillRoundedRect(img, 27, 27, w-54, h-54, 22, colCard)
+	}
 
 	fTag := makeFace(true, 18)
 	fName := makeFace(true, 32)
