@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+	"sync"
 
 	"nyxbot-go/internal/config"
 
@@ -95,6 +96,11 @@ var zoeiraRanks = []zoeiraRankSpec{
 	{Name: "rankchefe", Aliases: []string{"rankpatrao"}, Emoji: "💼", Label: "chefe"},
 }
 
+var (
+	zoeiraMu         sync.Mutex
+	lastZoeiraPicked = map[string]map[string]bool{}
+)
+
 // runZoeiraRank sorteia participantes do grupo e monta um ranking com
 // percentuais aleatórios. statLabel vazio omite o rótulo (usado pelo .topgado).
 func runZoeiraRank(ctx *Context, emoji, title, statLabel string) error {
@@ -102,12 +108,29 @@ func runZoeiraRank(ctx *Context, emoji, title, statLabel string) error {
 		return ctx.Reply("❌ Sem participantes.")
 	}
 	parts := ctx.GroupInfo.Participants
-	shuffled := make([]types.GroupParticipant, len(parts))
-	copy(shuffled, parts)
-	for i := len(shuffled) - 1; i > 0; i-- {
-		j := randInt(0, i)
-		shuffled[i], shuffled[j] = shuffled[j], shuffled[i]
+	groupKey := ctx.From.String()
+
+	zoeiraMu.Lock()
+	prev := lastZoeiraPicked[groupKey]
+	zoeiraMu.Unlock()
+
+	var fresh, repeated []types.GroupParticipant
+	for _, p := range parts {
+		if prev != nil && prev[p.JID.String()] {
+			repeated = append(repeated, p)
+		} else {
+			fresh = append(fresh, p)
+		}
 	}
+	shuffleParticipants := func(s []types.GroupParticipant) {
+		for i := len(s) - 1; i > 0; i-- {
+			j := randInt(0, i)
+			s[i], s[j] = s[j], s[i]
+		}
+	}
+	shuffleParticipants(fresh)
+	shuffleParticipants(repeated)
+	shuffled := append(fresh, repeated...)
 	var sb strings.Builder
 	sb.WriteString(fmt.Sprintf("%s *%s DO GRUPO*\n\n", emoji, strings.ToUpper(title)))
 	limit := 5
@@ -121,9 +144,14 @@ func runZoeiraRank(ctx *Context, emoji, title, statLabel string) error {
 		pct int
 	}
 	picked := make([]scored, 0, limit)
+	newPrev := make(map[string]bool, limit)
 	for i := 0; i < limit; i++ {
 		picked = append(picked, scored{p: shuffled[i], pct: randInt(50, 100)})
+		newPrev[shuffled[i].JID.String()] = true
 	}
+	zoeiraMu.Lock()
+	lastZoeiraPicked[groupKey] = newPrev
+	zoeiraMu.Unlock()
 	sort.SliceStable(picked, func(a, b int) bool { return picked[a].pct > picked[b].pct })
 
 	var entries []rankEntry
