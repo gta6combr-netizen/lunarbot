@@ -58,6 +58,21 @@ var zoeiraRanks = []zoeiraRankSpec{
 	{Name: "rankchato", Aliases: []string{"rankchata"}, Emoji: "😴", Label: "chato(a)"},
 	{Name: "rankvelho", Aliases: []string{"rankidoso"}, Emoji: "👴", Label: "velho"},
 	{Name: "ranksigma", Aliases: []string{"ranksigmaboy"}, Emoji: "🗿", Label: "sigma"},
+	{Name: "rankfofoqueiro", Aliases: []string{"rankfofoca"}, Emoji: "🗣️", Label: "fofoqueiro(a)"},
+	{Name: "rankpreguicoso", Aliases: []string{"rankpreguica"}, Emoji: "🦥", Label: "preguiçoso(a)"},
+	{Name: "rankciumento", Aliases: []string{"rankciume"}, Emoji: "😒", Label: "ciumento(a)"},
+	{Name: "rankdramatico", Aliases: []string{"rankdrama"}, Emoji: "🎭", Label: "dramático(a)"},
+	{Name: "rankmentiroso", Aliases: []string{"rankmentira"}, Emoji: "🤥", Label: "mentiroso(a)"},
+	{Name: "ranktalarico", Emoji: "🐍", Label: "talarico(a)"},
+	{Name: "rankiludido", Aliases: []string{"rankpalhaco"}, Emoji: "🤡", Label: "iludido(a)"},
+	{Name: "rankviciado", Aliases: []string{"rankvicio"}, Emoji: "📱", Label: "viciado(a)"},
+	{Name: "rankcomilao", Aliases: []string{"rankfome"}, Emoji: "🍔", Label: "comilão(ona)"},
+	{Name: "rankdorminhoco", Aliases: []string{"ranksono"}, Emoji: "🛌", Label: "dorminhoco(a)"},
+	{Name: "rankotaku", Aliases: []string{"rankanime"}, Emoji: "🎌", Label: "otaku"},
+	{Name: "rankgamer", Aliases: []string{"rankproplayer"}, Emoji: "🎮", Label: "gamer"},
+	{Name: "rankfit", Aliases: []string{"rankmaromba"}, Emoji: "💪", Label: "fitness"},
+	{Name: "rankmisterioso", Emoji: "🕵️", Label: "misterioso(a)"},
+	{Name: "ranklendario", Aliases: []string{"ranklenda"}, Emoji: "👑", Label: "lendário(a)"},
 }
 
 // runZoeiraRank sorteia participantes do grupo e monta um ranking com
@@ -321,6 +336,21 @@ func registerResenha(r *Registry) {
 		{Name: "yeet", Aliases: []string{"arremessar"}, Emoji: "🚀", Verb: "arremessou", WaifuEP: "yeet"},
 		{Name: "feliz", Aliases: []string{"happy", "alegre"}, Emoji: "✨", Verb: "ficou feliz por causa de", WaifuEP: "happy"},
 		{Name: "encarar", Aliases: []string{"glare", "stare"}, Emoji: "👀", Verb: "encarou", WaifuEP: "glare"},
+		{Name: "tiro", Aliases: []string{"atirar", "shoot"}, Emoji: "🔫", Verb: "atirou em", WaifuEP: "shoot"},
+		{Name: "mama", Aliases: []string{"mamar"}, Emoji: "🍼", Verb: "mamou", WaifuEP: "lick"},
+		{Name: "dormir", Aliases: []string{"soneca", "sleep"}, Emoji: "😴", Verb: "dormiu no colo de", WaifuEP: "sleep"},
+		{Name: "fumar", Aliases: []string{"smoke"}, Emoji: "🚬", Verb: "fumou com", WaifuEP: "smoke"},
+		{Name: "beber", Aliases: []string{"brindar", "cheers"}, Emoji: "🍻", Verb: "brindou com", WaifuEP: "cheers"},
+		{Name: "comer", Aliases: []string{"nom", "lanche"}, Emoji: "🍕", Verb: "dividiu comida com", WaifuEP: "nom"},
+		{Name: "pensar", Aliases: []string{"think"}, Emoji: "🤔", Verb: "ficou pensando em", WaifuEP: "think"},
+		{Name: "pular", Aliases: []string{"jump"}, Emoji: "🦘", Verb: "pulou em cima de", WaifuEP: "jump"},
+		{Name: "correr", Aliases: []string{"run", "fugir"}, Emoji: "🏃", Verb: "correu de", WaifuEP: "run"},
+		{Name: "gritar", Aliases: []string{"scream"}, Emoji: "🗣️", Verb: "gritou com", WaifuEP: "scream"},
+		{Name: "explodir", Aliases: []string{"boom", "explosao"}, Emoji: "💥", Verb: "explodiu", WaifuEP: "boom"},
+		{Name: "congelar", Aliases: []string{"freeze"}, Emoji: "❄️", Verb: "congelou", WaifuEP: "freeze"},
+		{Name: "queimar", Aliases: []string{"fogo", "fire"}, Emoji: "🔥", Verb: "tacou fogo em", WaifuEP: "fire"},
+		{Name: "reviver", Aliases: []string{"revive"}, Emoji: "✨", Verb: "reviveu", WaifuEP: "revive"},
+		{Name: "banir", Aliases: []string{"ban_fun"}, Emoji: "🔨", Verb: "baniu", WaifuEP: "ban"},
 	}
 
 	for _, rx := range reactions {
