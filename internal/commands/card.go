@@ -378,7 +378,7 @@ func renderForcaCard(wordMask string, errs, maxErrs int, used, status string) ([
 
 // renderMeterCard desenha o medidor sobre o template neon roxo
 // (assets/meter-bg.jpg). Sem o template, cai num card sólido equivalente.
-func renderMeterCard(rootDir, title, target string, pct int, subline string, accent color.RGBA) ([]byte, error) {
+func renderMeterCard(rootDir, title, target string, pct int, subline string, accent color.RGBA, avatar []byte) ([]byte, error) {
 	if pct < 0 {
 		pct = 0
 	}
@@ -421,6 +421,8 @@ func renderMeterCard(rootDir, title, target string, pct int, subline string, acc
 			}
 		}
 	}()
+
+	drawCircularAvatar(img, avatar, int(float64(w)*0.148), int(float64(h)*0.295), int(float64(h)*0.135), "L", accent)
 
 	// violeta claro: mantém contraste sobre o fundo roxo do template
 	bright := color.RGBA{216, 180, 254, 255}
