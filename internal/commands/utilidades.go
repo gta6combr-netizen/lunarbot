@@ -246,20 +246,37 @@ func registerUtilidades(r *Registry) {
 
 			filter := strings.ToLower(strings.TrimSpace(ctx.Q))
 
-			// Sem filtro: card com banner + botão que abre o menu por categoria.
+			// Sem filtro: mostra os comandos principais no texto + botão para o resto por categoria.
 			if filter == "" {
+				mainText := fmt.Sprintf(
+					"🌙 *Menu %s*\n\n"+
+						"⭐ *Principais:*\n"+
+						"• `%srank` / `%sperfil` / `%sdaily`\n"+
+						"• `%ss` (figurinha) / `%splay` (música)\n"+
+						"• `%sduelo` / `%sroletarussa`\n"+
+						"• `%smenu <categoria>` / `%smenu completo`\n\n"+
+						"👇 Toque no botão abaixo para ver todas as categorias:",
+					ctx.Config.NomeDoBot,
+					ctx.Prefix, ctx.Prefix, ctx.Prefix,
+					ctx.Prefix, ctx.Prefix,
+					ctx.Prefix, ctx.Prefix,
+					ctx.Prefix, ctx.Prefix,
+				)
 				if sections := buildMenuGroupRows(ctx); len(sections) > 0 {
 					err := ctx.SendInteractiveListMenu(
 						menuBannerBytes(ctx),
-						fmt.Sprintf("🌙 *Menu %s*\nEscolha um grupo pra ver as categorias.", ctx.Config.NomeDoBot),
+						mainText,
 						"Use "+ctx.Prefix+"menu <categoria> ou toque no botão.",
-						"📋 Abrir menu",
+						"📋 Abrir categorias",
 						sections,
 					)
 					if err == nil {
 						return nil
 					}
 				}
+				return ctx.Reply(renderMenuText(ctx, ""))
+			}
+			if filter == "completo" || filter == "all" || filter == "tudo" {
 				return ctx.Reply(renderMenuText(ctx, ""))
 			}
 
