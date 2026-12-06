@@ -415,7 +415,35 @@ func registerUtilidades(r *Registry) {
 	})
 
 	runRank := func(ctx *Context, by string) error {
-		users := ctx.DB.TopScopedUsers(ctx.ScopeID, by, 10)
+		limit := 10
+		if ctx.GroupInfo != nil && len(ctx.GroupInfo.Participants) > 0 {
+			limit = 50
+		}
+		users := ctx.DB.TopScopedUsers(ctx.ScopeID, by, limit)
+		if ctx.GroupInfo != nil && len(ctx.GroupInfo.Participants) > 0 {
+			members := make(map[string]bool, len(ctx.GroupInfo.Participants)*2)
+			for _, p := range ctx.GroupInfo.Participants {
+				if !p.JID.IsEmpty() {
+					members[p.JID.ToNonAD().String()] = true
+				}
+				if !p.PhoneNumber.IsEmpty() {
+					members[p.PhoneNumber.ToNonAD().String()] = true
+				}
+				if !p.LID.IsEmpty() {
+					members[p.LID.ToNonAD().String()] = true
+				}
+			}
+			filtered := make([]*db.User, 0, 10)
+			for _, u := range users {
+				if members[u.JID] {
+					filtered = append(filtered, u)
+					if len(filtered) == 10 {
+						break
+					}
+				}
+			}
+			users = filtered
+		}
 		if len(users) == 0 {
 			return ctx.Reply("📭 Ranking vazio.")
 		}
