@@ -36,7 +36,12 @@ func sanitizePlayTerm(s string) string {
 // argument directly to the process; there is no shell involved.
 func SearchYouTubeIDViaYtDlp(query string) (string, error) {
 	term := fmt.Sprintf("ytsearch1:%s", sanitizePlayTerm(query))
-	out, err := exec.Command("yt-dlp", "--flat-playlist", "--print", "%(id)s", term).CombinedOutput()
+	args := []string{}
+	if ytdlpProxy := strings.TrimSpace(os.Getenv("YTDLP_PROXY")); ytdlpProxy != "" {
+		args = append(args, "--proxy", ytdlpProxy)
+	}
+	args = append(args, "--flat-playlist", "--print", "%(id)s", term)
+	out, err := exec.Command("yt-dlp", args...).CombinedOutput()
 	if err != nil {
 		return "", fmt.Errorf("yt-dlp search: %v: %s", err, strings.TrimSpace(string(out)))
 	}
@@ -78,10 +83,15 @@ func FindAudioFromYtDlp(rootDir, query string) ([]byte, error) {
 		return exec.CommandContext(cctx, "yt-dlp", a...).CombinedOutput()
 	}
 
+	ytdlpProxy := strings.TrimSpace(os.Getenv("YTDLP_PROXY"))
+
 	var lastErr error
 	for _, client := range clients {
 		outTmpl := filepath.Join(rootDir, "temp", fmt.Sprintf("play_%d.%%(ext)s", time.Now().UnixNano()))
 		args := append([]string{}, cookieArgs...)
+		if ytdlpProxy != "" {
+			args = append(args, "--proxy", ytdlpProxy)
+		}
 		args = append(args, "--socket-timeout", "10", "--retries", "1", "--extractor-retries", "1",
 			"--extractor-args", "youtube:player_client="+client,
 			"-f", "bestaudio/best", "-x", "--audio-format", "mp3", "--max-filesize", "25M",
