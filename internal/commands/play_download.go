@@ -72,13 +72,13 @@ func FindAudioFromYtDlp(rootDir, query string) ([]byte, error) {
 	term := sanitizePlayTerm(query)
 	cookieArgs := resolveCookieArgs(rootDir)
 
-	clients := []string{"tv_embedded", "android", "web"}
+	clients := []string{"web", "android", "tv_embedded"}
 	if len(cookieArgs) == 0 {
 		clients = append(clients, "ios")
 	}
 
 	runYtDlp := func(a []string) ([]byte, error) {
-		cctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+		cctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
 		defer cancel()
 		return exec.CommandContext(cctx, "yt-dlp", a...).CombinedOutput()
 	}
@@ -163,7 +163,7 @@ const (
 	playCacheMaxItems = 24
 	// playFetchBudget caps how long .play waits for audio before giving up, so
 	// a hung download never holds a queue worker for minutes.
-	playFetchBudget = 55 * time.Second
+	playFetchBudget = 120 * time.Second
 	// rapidGracePeriod is how long RapidAPI may run alone before yt-dlp is
 	// started in parallel. Whichever answers first wins.
 	rapidGracePeriod = 10 * time.Second
