@@ -720,7 +720,7 @@ func renderProfileCard(name, jidTag string, coins, xp, needXP, level, wins, loss
 		}
 	}()
 
-	drawCircularAvatar(img, avatar, 130, 140, 62, "L", colPurple)
+	drawCircularAvatar(img, avatar, 122, 152, 64, "L", colPurple)
 
 	dispName := stripEmojiForFont(name)
 	if dispName == "" {
@@ -729,6 +729,45 @@ func renderProfileCard(name, jidTag string, coins, xp, needXP, level, wins, loss
 	if len(dispName) > 22 {
 		dispName = dispName[:22] + "..."
 	}
+	if bgLoaded {
+		drawText(img, fName, 224, 96, colText, dispName)
+		drawText(img, fSub, 318, 138, colMuted, fmt.Sprintf("%d   •   %s", level, stripEmojiForFont(spouse)))
+
+		// XP progress bar aligned with template
+		barX, barY, barW, barH := 228, 160, 505, 18
+		pct := 0.0
+		if needXP > 0 {
+			pct = math.Min(1.0, float64(xp)/float64(needXP))
+		}
+		fw := int(float64(barW) * pct)
+		if fw > 0 && fw < 16 {
+			fw = 16
+		}
+		if fw > 0 {
+			fillRoundedRect(img, barX, barY, fw, barH, 9, colPurple)
+		}
+		fillRect(img, 224, 192, 220, 26, colBG)
+		drawText(img, fFoot, 224, 212, colMuted, fmt.Sprintf("XP: %d / %d", xp, needXP))
+
+		// Stat values inside template boxes (cover baked-in "0"s)
+		vals := []struct {
+			val string
+			col color.RGBA
+		}{
+			{fmt.Sprintf("%d", coins), colAmber},
+			{fmt.Sprintf("%d", wins), colEmerald},
+			{fmt.Sprintf("%d", losses), colRose},
+			{fmt.Sprintf("%d", len(inv)), colCyan},
+		}
+		centers := []int{132, 336, 542, 748}
+		for i, v := range vals {
+			cx := centers[i]
+			fillRect(img, cx-55, 312, 110, 42, color.RGBA{12, 8, 22, 255})
+			drawCenteredText(img, fStat, cx, 344, v.col, v.val)
+		}
+		return encodePNG(img)
+	}
+
 	drawText(img, fName, 224, 118, colText, dispName)
 	drawText(img, fSub, 224, 152, colMuted, fmt.Sprintf("Nivel %d   •   %s", level, stripEmojiForFont(spouse)))
 
