@@ -401,7 +401,7 @@ func registerResenha(r *Registry) {
 		{Name: "banir", Aliases: []string{"ban_fun"}, Emoji: "🔨", Verb: "baniu", WaifuEP: "ban"},
 		{Name: "pisar", Aliases: []string{"pisao"}, Emoji: "🥾", Verb: "pisou em", WaifuEP: "kick"},
 		{Name: "empurrar", Aliases: []string{"push"}, Emoji: "💨", Verb: "empurrou", WaifuEP: "yeet"},
-		{Name: "sufocar", Aliases: []string{"aperto"}, Emoji: "😵", Verb: "sufocou", WaifuEP: "hug"},
+		{Name: "sufocar", Aliases: []string{"aperto"}, Emoji: "😵", Verb: "sufocou", WaifuEP: "kill"},
 		{Name: "hipnotizar", Aliases: []string{"hipnose"}, Emoji: "🌀", Verb: "hipnotizou", WaifuEP: "stare"},
 		{Name: "abencoar", Aliases: []string{"abençoar", "bencao"}, Emoji: "🙏", Verb: "abençoou", WaifuEP: "happy"},
 		{Name: "amaldicoar", Aliases: []string{"amaldiçoar", "praga"}, Emoji: "🔮", Verb: "amaldiçoou", WaifuEP: "bully"},
