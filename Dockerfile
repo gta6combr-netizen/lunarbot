@@ -23,6 +23,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 
 ENV TZ=America/Sao_Paulo
 WORKDIR /app
+COPY --from=denoland/deno:bin /deno /usr/local/bin/deno
 COPY --from=builder /app/lunarbot /app/lunarbot
 COPY start.sh /app/start.sh
 RUN chmod +x /app/start.sh

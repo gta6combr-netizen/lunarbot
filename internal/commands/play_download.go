@@ -92,7 +92,7 @@ func FindAudioFromYtDlp(rootDir, query string) ([]byte, error) {
 		if ytdlpProxy != "" {
 			args = append(args, "--proxy", ytdlpProxy)
 		}
-		args = append(args, "--socket-timeout", "10", "--retries", "1", "--extractor-retries", "1",
+		args = append(args, "--remote-components", "ejs:github", "--socket-timeout", "10", "--retries", "1", "--extractor-retries", "1",
 			"--extractor-args", "youtube:player_client="+client,
 			"-f", "bestaudio/best", "-x", "--audio-format", "mp3", "--max-filesize", "25M",
 			"-o", outTmpl, term)
