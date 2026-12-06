@@ -732,8 +732,8 @@ func renderProfileCard(name, jidTag string, coins, xp, needXP, level, wins, loss
 		dispName = dispName[:22] + "..."
 	}
 	if bgLoaded {
-		drawText(img, fName, 224, 96, colText, dispName)
-		drawText(img, fSub, 328, 138, colMuted, fmt.Sprintf("%d   •   %s", level, stripEmojiForFont(spouse)))
+		drawText(img, fName, 232, 96, colText, dispName)
+		drawText(img, fSub, 275, 138, colMuted, fmt.Sprintf("Nivel %d   •   %s", level, stripEmojiForFont(spouse)))
 
 		// XP progress bar aligned with template
 		barX, barY, barW, barH := 228, 160, 505, 18
@@ -748,10 +748,9 @@ func renderProfileCard(name, jidTag string, coins, xp, needXP, level, wins, loss
 		if fw > 0 {
 			fillRoundedRect(img, barX, barY, fw, barH, 9, colPurple)
 		}
-		fillRect(img, 224, 192, 220, 26, color.RGBA{8, 5, 16, 255})
-		drawText(img, fFoot, 224, 212, colMuted, fmt.Sprintf("XP: %d / %d", xp, needXP))
+		drawText(img, fFoot, 232, 212, colMuted, fmt.Sprintf("XP: %d / %d", xp, needXP))
 
-		// Stat values inside template boxes (cover baked-in "0"s)
+		// Stat values inside template boxes
 		vals := []struct {
 			val string
 			col color.RGBA
@@ -764,9 +763,9 @@ func renderProfileCard(name, jidTag string, coins, xp, needXP, level, wins, loss
 		centers := []int{132, 336, 542, 748}
 		for i, v := range vals {
 			cx := centers[i]
-			fillRect(img, cx-55, 312, 110, 42, color.RGBA{8, 5, 16, 255})
 			drawCenteredText(img, fStat, cx, 344, v.col, v.val)
 		}
+		drawText(img, fFoot, 96, h-46, colMuted, "LUNAR BOT  •  PERFIL")
 		return encodePNG(img)
 	}
 
