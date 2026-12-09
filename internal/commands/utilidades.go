@@ -830,6 +830,8 @@ func registerUtilidades(r *Registry) {
 				}
 			}
 			inner := unwrapViewOnce(qm)
+			fmt.Printf("[VIEWONCE DEBUG] image=%v video=%v document=%v\n",
+				inner.ImageMessage != nil, inner.VideoMessage != nil, inner.DocumentMessage != nil)
 			if inner.ImageMessage != nil {
 				fmt.Printf("[DEBUG IMG] url=%q directPath=%q mediaKeyLen=%d sha256Len=%d\n",
 					inner.ImageMessage.GetURL(), inner.ImageMessage.GetDirectPath(),

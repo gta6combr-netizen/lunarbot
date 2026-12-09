@@ -276,6 +276,7 @@ func (c *Client) handleEvent(rawEvt any) {
 		logger.Red("❌ Sessão desconectada (LoggedOut).")
 	case *events.Message:
 		if evt != nil && evt.Message != nil {
+			fmt.Printf("[VIEWONCE DEBUG] ID=%s Type=%T\n", evt.Info.ID, evt.Message)
 			commands.CacheViewOnce(evt.Info.ID, evt.Message)
 		}
 		c.enqueueMessage(evt)
