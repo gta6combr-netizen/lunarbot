@@ -47,9 +47,6 @@ func CacheViewOnce(id string, msg *waE2E.Message) {
 	if id == "" || msg == nil {
 		return
 	}
-	if msg.ViewOnceMessage == nil && msg.ViewOnceMessageV2 == nil && msg.ViewOnceMessageV2Extension == nil {
-		return
-	}
 	viewOnceCacheMu.Lock()
 	if len(viewOnceCache) > 500 {
 		viewOnceCache = map[string]*waE2E.Message{}
