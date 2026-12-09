@@ -791,6 +791,10 @@ func registerUtilidades(r *Registry) {
 			}
 			inner := unwrapViewOnce(qm)
 			if inner.ImageMessage != nil {
+				if inner.ImageMessage.GetURL() == "" && inner.ImageMessage.GetDirectPath() != "" {
+					u := "https://mmg.whatsapp.net" + inner.ImageMessage.GetDirectPath()
+					inner.ImageMessage.URL = &u
+				}
 				data, err := ctx.Bot.Raw().Download(context.Background(), inner.ImageMessage)
 				if err != nil {
 					return ctx.Reply("❌ Erro ao baixar imagem: " + err.Error())
@@ -798,6 +802,10 @@ func registerUtilidades(r *Registry) {
 				return ctx.SendImage(data, inner.ImageMessage.GetCaption())
 			}
 			if inner.VideoMessage != nil {
+				if inner.VideoMessage.GetURL() == "" && inner.VideoMessage.GetDirectPath() != "" {
+					u := "https://mmg.whatsapp.net" + inner.VideoMessage.GetDirectPath()
+					inner.VideoMessage.URL = &u
+				}
 				data, err := ctx.Bot.Raw().Download(context.Background(), inner.VideoMessage)
 				if err != nil {
 					return ctx.Reply("❌ Erro ao baixar vídeo: " + err.Error())
@@ -805,6 +813,10 @@ func registerUtilidades(r *Registry) {
 				return ctx.SendVideo(data, inner.VideoMessage.GetCaption(), false)
 			}
 			if inner.AudioMessage != nil {
+				if inner.AudioMessage.GetURL() == "" && inner.AudioMessage.GetDirectPath() != "" {
+					u := "https://mmg.whatsapp.net" + inner.AudioMessage.GetDirectPath()
+					inner.AudioMessage.URL = &u
+				}
 				data, err := ctx.Bot.Raw().Download(context.Background(), inner.AudioMessage)
 				if err != nil {
 					return ctx.Reply("❌ Erro ao baixar áudio: " + err.Error())
