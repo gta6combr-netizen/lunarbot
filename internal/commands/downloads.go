@@ -12,6 +12,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"time"
 )
@@ -324,6 +325,34 @@ func findYtDlp() string {
 }
 
 func registerDownloads(r *Registry) {
+	var (
+		playCancelMu  sync.Mutex
+		playCancelled = map[string]bool{}
+	)
+	setPlayCancelled := func(chat string, v bool) {
+		playCancelMu.Lock()
+		if v {
+			playCancelled[chat] = true
+		} else {
+			delete(playCancelled, chat)
+		}
+		playCancelMu.Unlock()
+	}
+	isPlayCancelled := func(chat string) bool {
+		playCancelMu.Lock()
+		defer playCancelMu.Unlock()
+		return playCancelled[chat]
+	}
+
+	r.Register(&Command{
+		Name: "cancelar", Aliases: []string{"cancel", "cancelarplay", "pararplay"}, Category: "downloads",
+		Description: "Cancela o download de música em andamento/fila no chat",
+		Execute: func(ctx *Context) error {
+			setPlayCancelled(ctx.From.String(), true)
+			return ctx.Reply("🛑 Download cancelado para este chat.")
+		},
+	})
+
 	r.Register(&Command{
 		Name: "play", Aliases: []string{"ytmp3", "musica"}, Category: "downloads",
 		Description: "Baixa áudio do YouTube pelo nome ou link",
@@ -331,6 +360,7 @@ func registerDownloads(r *Registry) {
 			if ctx.Q == "" {
 				return ctx.Reply("❗ Informe o nome da música ou link.")
 			}
+			setPlayCancelled(ctx.From.String(), false)
 			ctx.React("🎵")
 
 			// Resolve the video id fast: URL regex hit, otherwise one search page.
@@ -425,6 +455,9 @@ func registerDownloads(r *Registry) {
 					_ = ctx.Reply("🎵 *Preparando o áudio...*")
 				}
 				res = <-audioCh
+			}
+			if isPlayCancelled(ctx.From.String()) {
+				return nil
 			}
 			if res.err != nil || len(res.data) == 0 {
 				msg := "falha ao baixar"
