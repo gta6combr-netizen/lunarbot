@@ -825,13 +825,9 @@ func registerUtilidades(r *Registry) {
 				}
 			}
 			if stanzaID != "" {
-				cached := GetCachedViewOnce(stanzaID)
-				fmt.Printf("[DEBUG REVELA] stanzaID=%q cached=%v\n", stanzaID, cached != nil)
-				if cached != nil {
+				if cached := GetCachedViewOnce(stanzaID); cached != nil {
 					qm = cached
 				}
-			} else {
-				fmt.Printf("[DEBUG REVELA] stanzaID vazio!\n")
 			}
 			inner := unwrapViewOnce(qm)
 			if inner.ImageMessage != nil {
