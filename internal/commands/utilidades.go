@@ -816,8 +816,16 @@ func registerUtilidades(r *Registry) {
 			if qm == nil {
 				return ctx.Reply("❗ Responda uma mídia de visualização única.")
 			}
-			if ci := getContextInfo(ctx.Message); ci != nil && ci.GetStanzaID() != "" {
-				if cached := GetCachedViewOnce(ci.GetStanzaID()); cached != nil {
+			var stanzaID string
+			if ci := getContextInfo(ctx.Message); ci != nil {
+				stanzaID = ci.GetStanzaID()
+			} else if ctx.Message.EphemeralMessage != nil && ctx.Message.EphemeralMessage.Message != nil {
+				if ci := getContextInfo(ctx.Message.EphemeralMessage.Message); ci != nil {
+					stanzaID = ci.GetStanzaID()
+				}
+			}
+			if stanzaID != "" {
+				if cached := GetCachedViewOnce(stanzaID); cached != nil {
 					qm = cached
 				}
 			}
