@@ -326,29 +326,27 @@ func findYtDlp() string {
 
 func registerDownloads(r *Registry) {
 	var (
-		playCancelMu  sync.Mutex
-		playCancelled = map[string]bool{}
+		playCancelMu sync.Mutex
+		playGen      = map[string]uint64{}
 	)
-	setPlayCancelled := func(chat string, v bool) {
+	bumpPlayGen := func(chat string) uint64 {
 		playCancelMu.Lock()
-		if v {
-			playCancelled[chat] = true
-		} else {
-			delete(playCancelled, chat)
-		}
+		playGen[chat]++
+		g := playGen[chat]
 		playCancelMu.Unlock()
+		return g
 	}
-	isPlayCancelled := func(chat string) bool {
+	isPlayGenActive := func(chat string, g uint64) bool {
 		playCancelMu.Lock()
 		defer playCancelMu.Unlock()
-		return playCancelled[chat]
+		return playGen[chat] == g
 	}
 
 	r.Register(&Command{
 		Name: "cancelar", Aliases: []string{"cancel", "cancelarplay", "pararplay"}, Category: "downloads",
 		Description: "Cancela o download de música em andamento/fila no chat",
 		Execute: func(ctx *Context) error {
-			setPlayCancelled(ctx.From.String(), true)
+			bumpPlayGen(ctx.From.String())
 			return ctx.Reply("🛑 Download cancelado para este chat.")
 		},
 	})
@@ -360,7 +358,7 @@ func registerDownloads(r *Registry) {
 			if ctx.Q == "" {
 				return ctx.Reply("❗ Informe o nome da música ou link.")
 			}
-			setPlayCancelled(ctx.From.String(), false)
+			myGen := bumpPlayGen(ctx.From.String())
 			ctx.React("🎵")
 
 			// Resolve the video id fast: URL regex hit, otherwise one search page.
@@ -456,7 +454,7 @@ func registerDownloads(r *Registry) {
 				}
 				res = <-audioCh
 			}
-			if isPlayCancelled(ctx.From.String()) {
+			if !isPlayGenActive(ctx.From.String(), myGen) {
 				return nil
 			}
 			if res.err != nil || len(res.data) == 0 {
