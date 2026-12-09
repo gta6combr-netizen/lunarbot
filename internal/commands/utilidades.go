@@ -831,6 +831,9 @@ func registerUtilidades(r *Registry) {
 			}
 			inner := unwrapViewOnce(qm)
 			if inner.ImageMessage != nil {
+				fmt.Printf("[DEBUG IMG] url=%q directPath=%q mediaKeyLen=%d sha256Len=%d\n",
+					inner.ImageMessage.GetURL(), inner.ImageMessage.GetDirectPath(),
+					len(inner.ImageMessage.GetMediaKey()), len(inner.ImageMessage.GetFileSHA256()))
 				if inner.ImageMessage.GetURL() == "" && inner.ImageMessage.GetDirectPath() != "" {
 					u := "https://mmg.whatsapp.net" + inner.ImageMessage.GetDirectPath()
 					inner.ImageMessage.URL = &u
