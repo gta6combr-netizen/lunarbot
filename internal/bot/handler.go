@@ -608,6 +608,26 @@ func (c *Client) handleMessage(evt *events.Message) {
 					return
 				}
 			}
+			// Fallback natural para qualquer ranking pedido sem prefixo (ex: "Lunar ranking mais lindo").
+			lowerBody := strings.ToLower(body)
+			for _, kw := range []string{"ranking ", "rank "} {
+				if idx := strings.Index(lowerBody, kw); idx >= 0 {
+					tema := strings.TrimSpace(body[idx+len(kw):])
+					for _, prep := range []string{"de ", "do ", "da ", "dos ", "das "} {
+						if strings.HasPrefix(strings.ToLower(tema), prep) {
+							tema = strings.TrimSpace(tema[len(prep):])
+							break
+						}
+					}
+					if tema != "" {
+						if cmd := c.registry.Get("rankde"); cmd != nil {
+							c.executeCommand(evt, cmd, chat, permSender, isGroup, isDono, isAdmin, isSuperAdmin, isBotAdmin, isVip, groupInfo, groupName, prefix, "rankde", strings.Fields(tema), tema, body)
+							return
+						}
+					}
+					break
+				}
+			}
 			// Stop answering the same line over and over. Admins and the
 			// owner are free to repeat themselves.
 			if isGroup && !isAdmin && !isDono && !interactive && c.isRepeat(chat.String(), permSender.String(), body) {
