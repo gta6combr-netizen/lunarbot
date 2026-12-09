@@ -637,10 +637,16 @@ func (c *Client) handleMessage(evt *events.Message) {
 			}
 			if aiCmd, aiArgs, aiQ := c.replyAsLunar(evt, evt.Info.PushName, body, isDono); aiCmd != "" {
 				if cmd := c.registry.Get(aiCmd); cmd != nil {
-					if aiDownloadBlocked(evt, body, cmd.Name) {
+					if cmd.Name == "ban" || cmd.Name == "kick" {
+						logger.Yellow("[Lunar CMD] %s bloqueado pela política da IA (sem ban automático)", cmd.Name)
+					} else if aiDownloadBlocked(evt, body, cmd.Name) {
 						logger.Yellow("[Lunar CMD] %s ignorado: mídia recebida sem pedido de download", cmd.Name)
 					} else {
-						c.executeCommand(evt, cmd, chat, permSender, isGroup, isDono, isAdmin, isSuperAdmin, isBotAdmin, isVip, groupInfo, groupName, prefix, aiCmd, aiArgs, aiQ, body)
+						runAsAdmin := isAdmin
+						if cmd.Name == "mute" || cmd.Name == "silenciar" {
+							runAsAdmin = true
+						}
+						c.executeCommand(evt, cmd, chat, permSender, isGroup, isDono, runAsAdmin, isSuperAdmin, isBotAdmin, isVip, groupInfo, groupName, prefix, aiCmd, aiArgs, aiQ, body)
 					}
 				}
 			}
