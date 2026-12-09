@@ -356,6 +356,18 @@ func fetchReactionGIF(cfg *config.Config, ep string) []byte {
 }
 
 func registerResenha(r *Registry) {
+	r.Register(&Command{
+		Name: "rankde", Aliases: []string{"rankcustom", "rankingde"}, Category: "resenha", OnlyGroup: true,
+		Description: "Cria um ranking zoeira com qualquer tema informado",
+		Execute: func(ctx *Context) error {
+			tema := strings.TrimSpace(ctx.Q)
+			if tema == "" {
+				return ctx.Reply("❗ Informe o tema do ranking. Ex: `.rankde melhor gosto pra música`")
+			}
+			return runZoeiraRank(ctx, "🏆", tema, tema)
+		},
+	})
+
 	reactions := []gifReactionSpec{
 		{Name: "beijo", Aliases: []string{"kiss", "beijar", "beijinho"}, Emoji: "💋", Verb: "beijou", GifFile: "beijo.gif", WaifuEP: "kiss"},
 		{Name: "abraco", Aliases: []string{"abracar", "abraço", "abraçar", "abracarforte", "hug"}, Emoji: "🤗", Verb: "abraçou", GifFile: "abracar.gif", WaifuEP: "hug"},
