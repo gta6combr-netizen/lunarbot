@@ -602,13 +602,7 @@ func (c *Client) handleMessage(evt *events.Message) {
 			if isGroup && !isDono && !isVip && !c.db.IsGroupActive(chat.String()) {
 				return
 			}
-			if cmdName, args, q, ok := c.parseNaturalCommand(body); ok {
-				if cmd := c.registry.Get(cmdName); cmd != nil {
-					c.executeCommand(evt, cmd, chat, permSender, isGroup, isDono, isAdmin, isSuperAdmin, isBotAdmin, isVip, groupInfo, groupName, prefix, cmdName, args, q, body)
-					return
-				}
-			}
-			// Fallback natural para qualquer ranking pedido sem prefixo (ex: "Lunar ranking mais lindo").
+			// Reconhecimento natural para qualquer ranking pedido sem prefixo (ex: "Lunar rank dos melhores suporte").
 			lowerBody := strings.ToLower(body)
 			for _, kw := range []string{"ranking ", "rank "} {
 				if idx := strings.Index(lowerBody, kw); idx >= 0 {
@@ -619,13 +613,20 @@ func (c *Client) handleMessage(evt *events.Message) {
 							break
 						}
 					}
-					if tema != "" {
+					tl := strings.ToLower(tema)
+					if tema != "" && tl != "coins" && tl != "moedas" && tl != "saldo" && tl != "wins" && tl != "vitorias" && tl != "level" && tl != "nivel" {
 						if cmd := c.registry.Get("rankde"); cmd != nil {
 							c.executeCommand(evt, cmd, chat, permSender, isGroup, isDono, isAdmin, isSuperAdmin, isBotAdmin, isVip, groupInfo, groupName, prefix, "rankde", strings.Fields(tema), tema, body)
 							return
 						}
 					}
 					break
+				}
+			}
+			if cmdName, args, q, ok := c.parseNaturalCommand(body); ok {
+				if cmd := c.registry.Get(cmdName); cmd != nil {
+					c.executeCommand(evt, cmd, chat, permSender, isGroup, isDono, isAdmin, isSuperAdmin, isBotAdmin, isVip, groupInfo, groupName, prefix, cmdName, args, q, body)
+					return
 				}
 			}
 			// Stop answering the same line over and over. Admins and the
