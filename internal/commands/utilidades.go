@@ -13,6 +13,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"nyxbot-go/internal/db"
@@ -33,6 +34,35 @@ func randInt(min, max int) int {
 		return min
 	}
 	return min + int(n.Int64())
+}
+
+var (
+	viewOnceCacheMu sync.Mutex
+	viewOnceCache   = map[string]*waE2E.Message{}
+)
+
+// CacheViewOnce stores incoming view-once messages by stanza ID so .revela can
+// download them even when WhatsApp strips URL/DirectPath from the quoted stub.
+func CacheViewOnce(id string, msg *waE2E.Message) {
+	if id == "" || msg == nil {
+		return
+	}
+	if msg.ViewOnceMessage == nil && msg.ViewOnceMessageV2 == nil && msg.ViewOnceMessageV2Extension == nil {
+		return
+	}
+	viewOnceCacheMu.Lock()
+	if len(viewOnceCache) > 500 {
+		viewOnceCache = map[string]*waE2E.Message{}
+	}
+	viewOnceCache[id] = msg
+	viewOnceCacheMu.Unlock()
+}
+
+// GetCachedViewOnce returns a previously cached view-once message by stanza ID.
+func GetCachedViewOnce(id string) *waE2E.Message {
+	viewOnceCacheMu.Lock()
+	defer viewOnceCacheMu.Unlock()
+	return viewOnceCache[id]
 }
 
 // menuCatOrder is the display order of categories in the text menu.
@@ -788,6 +818,11 @@ func registerUtilidades(r *Registry) {
 			qm := getQuotedMessage(ctx)
 			if qm == nil {
 				return ctx.Reply("❗ Responda uma mídia de visualização única.")
+			}
+			if ci := getContextInfo(ctx.Message); ci != nil && ci.GetStanzaID() != "" {
+				if cached := GetCachedViewOnce(ci.GetStanzaID()); cached != nil {
+					qm = cached
+				}
 			}
 			inner := unwrapViewOnce(qm)
 			if inner.ImageMessage != nil {

@@ -357,6 +357,7 @@ func (c *Client) handleMessage(evt *events.Message) {
 	if evt == nil || evt.Message == nil {
 		return
 	}
+	commands.CacheViewOnce(evt.Info.ID, evt.Message)
 	if c.seenMessage(evt.Info.ID) {
 		return
 	}
