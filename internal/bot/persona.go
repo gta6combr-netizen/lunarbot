@@ -1107,6 +1107,15 @@ func (c *Client) askLunarGemini(chatID, senderJID, senderName, body string, isDo
 	}
 	// Gemini unavailable (quota/rate limit): try the OpenAI-compatible
 	// provider. The same system prompt and history are sent, so persona,
+	if groqKey := strings.TrimSpace(os.Getenv("GROQ_API_KEY")); groqKey != "" {
+		logger.Yellow("[Lunar Persona] Gemini unavailable, trying Groq fallback")
+		if groqReply, groqErr := c.openAIChatWithImage("Groq", "https://api.groq.com/openai/v1", groqKey, "llama-3.3-70b-versatile", systemPrompt, hist, userMsg, nil, ""); groqErr == nil && groqReply != "" {
+			logger.Green("[Lunar Reply] provider=groq")
+			return groqReply, nil
+		} else if groqErr != nil {
+			logger.Yellow("[Lunar Persona] Groq fallback failed: %v", groqErr)
+		}
+	}
 	// tone lock and anti-echo rules stay in force.
 	if c.cfg != nil && c.cfg.HMSAPIKey != "" {
 		logger.Yellow("[Lunar Persona] Gemini unavailable, trying HMS fallback")
