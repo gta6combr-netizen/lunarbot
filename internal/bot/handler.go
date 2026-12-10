@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"regexp"
 	"strings"
+	"sync"
 	"time"
 
 	"nyxbot-go/internal/commands"
@@ -353,6 +354,40 @@ func samePhone(a, b string) bool {
 	return normBR(da) == normBR(db)
 }
 
+var (
+	lunarIgnoreMu    sync.Mutex
+	lunarIgnoreUntil = map[string]time.Time{}
+)
+
+func isLunarIgnored(chat, user string) bool {
+	key := chat + "|" + user
+	lunarIgnoreMu.Lock()
+	until, ok := lunarIgnoreUntil[key]
+	if ok && time.Now().After(until) {
+		delete(lunarIgnoreUntil, key)
+		ok = false
+	}
+	lunarIgnoreMu.Unlock()
+	return ok
+}
+
+func setLunarIgnored(chat, user string, d time.Duration) {
+	key := chat + "|" + user
+	lunarIgnoreMu.Lock()
+	lunarIgnoreUntil[key] = time.Now().Add(d)
+	lunarIgnoreMu.Unlock()
+}
+
+func isInsultingLunar(body string) bool {
+	l := strings.ToLower(body)
+	for _, w := range []string{"cachorra", "burra", "imprestavel", "imprestável", "vagabunda", "inutil", "inútil", "lixo", "idiota", "otaria", "otária", "fdp", "desgraca", "desgraça"} {
+		if strings.Contains(l, w) {
+			return true
+		}
+	}
+	return false
+}
+
 func (c *Client) handleMessage(evt *events.Message) {
 	if evt == nil || evt.Message == nil {
 		return
@@ -599,6 +634,14 @@ func (c *Client) handleMessage(evt *events.Message) {
 			c.db.AddScopedXP(chat.String(), permSender.String(), c.cfg.Moeda.XpPorMensagem, c.cfg.Niveis.XpBase, c.cfg.Niveis.Multiplicador)
 		}
 		if c.isLunarTriggered(evt, body) {
+			if !isDono && isLunarIgnored(chat.String(), permSender.String()) {
+				return
+			}
+			if !isDono && isInsultingLunar(body) {
+				setLunarIgnored(chat.String(), permSender.String(), 10*time.Minute)
+				_ = c.ReplyText(evt, "😤 Cansei de você. Vou te ignorar pelos próximos 10 minutos.")
+				return
+			}
 			if isGroup && !isDono && !isVip && !c.db.IsGroupActive(chat.String()) {
 				return
 			}
@@ -645,6 +688,19 @@ func (c *Client) handleMessage(evt *events.Message) {
 						runAsAdmin := isAdmin
 						if cmd.Name == "mute" || cmd.Name == "silenciar" {
 							runAsAdmin = true
+							if c.wa != nil && c.wa.Store != nil && c.wa.Store.ID != nil {
+								botUser := c.wa.Store.ID.User
+								filtered := make([]string, 0, len(aiArgs))
+								for _, a := range aiArgs {
+									if strings.TrimPrefix(a, "@") != botUser {
+										filtered = append(filtered, a)
+									}
+								}
+								if len(filtered) > 0 {
+									aiArgs = filtered
+									aiQ = strings.Join(filtered, " ")
+								}
+							}
 						}
 						c.executeCommand(evt, cmd, chat, permSender, isGroup, isDono, runAsAdmin, isSuperAdmin, isBotAdmin, isVip, groupInfo, groupName, prefix, aiCmd, aiArgs, aiQ, body)
 					}
