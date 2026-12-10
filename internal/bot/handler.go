@@ -634,6 +634,16 @@ func (c *Client) handleMessage(evt *events.Message) {
 			c.db.AddScopedXP(chat.String(), permSender.String(), c.cfg.Moeda.XpPorMensagem, c.cfg.Niveis.XpBase, c.cfg.Niveis.Multiplicador)
 		}
 		if c.isLunarTriggered(evt, body) {
+			if isDono && containsAny(strings.ToLower(body), "para de ignorar", "pode responder", "desbloqueia", "volta a responder") {
+				lunarIgnoreMu.Lock()
+				prefixKey := chat.String() + "|"
+				for k := range lunarIgnoreUntil {
+					if strings.HasPrefix(k, prefixKey) {
+						delete(lunarIgnoreUntil, k)
+					}
+				}
+				lunarIgnoreMu.Unlock()
+			}
 			if !isDono && isLunarIgnored(chat.String(), permSender.String()) {
 				return
 			}
