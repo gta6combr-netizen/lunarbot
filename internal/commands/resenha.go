@@ -101,6 +101,35 @@ var (
 	lastZoeiraPicked = map[string]map[string]bool{}
 )
 
+func looksLikeFemaleName(name string) bool {
+	s := strings.ToLower(strings.TrimSpace(stripEmojiForFont(name)))
+	s = strings.TrimPrefix(s, "~")
+	s = strings.TrimSpace(s)
+	if s == "" {
+		return false
+	}
+	first := strings.Fields(s)[0]
+	femaleExact := map[string]bool{
+		"bia": true, "ana": true, "karol": true, "carol": true, "andressa": true,
+		"maria": true, "julia": true, "júlia": true, "larissa": true, "camila": true,
+		"leticia": true, "letícia": true, "amanda": true, "bruna": true, "fernanda": true,
+		"gabriela": true, "beatriz": true, "laura": true, "mariana": true, "luana": true,
+		"rayssa": true, "yasmin": true, "giovanna": true, "isabela": true, "isabella": true,
+		"sophia": true, "sofia": true, "alice": true, "helena": true, "valentina": true,
+		"clara": true, "emily": true, "nicole": true, "vitoria": true, "vitória": true,
+		"paula": true, "luiza": true, "luísa": true, "raquel": true, "rebeca": true,
+		"thais": true, "thaís": true, "sarah": true, "sara": true, "so-yon": true,
+	}
+	if femaleExact[first] {
+		return true
+	}
+	maleEndingA := map[string]bool{"luca": true, "joshua": true, "nikita": true, "garcia": true}
+	if strings.HasSuffix(first, "a") && !maleEndingA[first] && len(first) > 2 {
+		return true
+	}
+	return false
+}
+
 // runZoeiraRank sorteia participantes do grupo e monta um ranking com
 // percentuais aleatórios. statLabel vazio omite o rótulo (usado pelo .topgado).
 func runZoeiraRank(ctx *Context, emoji, title, statLabel string) error {
@@ -108,6 +137,28 @@ func runZoeiraRank(ctx *Context, emoji, title, statLabel string) error {
 		return ctx.Reply("❌ Sem participantes.")
 	}
 	parts := ctx.GroupInfo.Participants
+	if raw := ctx.Bot.Raw(); raw != nil && raw.Store != nil && raw.Store.ID != nil {
+		botUser := raw.Store.ID.User
+		withoutBot := make([]types.GroupParticipant, 0, len(parts))
+		for _, p := range parts {
+			if p.JID.User != botUser && p.PhoneNumber.User != botUser {
+				withoutBot = append(withoutBot, p)
+			}
+		}
+		parts = withoutBot
+	}
+	if strings.EqualFold(title, "gay") {
+		onlyMen := make([]types.GroupParticipant, 0, len(parts))
+		for _, p := range parts {
+			u := ctx.DB.GetUser(p.JID.String())
+			if !looksLikeFemaleName(u.Nome) {
+				onlyMen = append(onlyMen, p)
+			}
+		}
+		if len(onlyMen) >= 3 {
+			parts = onlyMen
+		}
+	}
 	groupKey := ctx.From.String()
 
 	zoeiraMu.Lock()
