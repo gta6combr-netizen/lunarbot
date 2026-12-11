@@ -150,8 +150,11 @@ func runZoeiraRank(ctx *Context, emoji, title, statLabel string) error {
 	if strings.EqualFold(title, "gay") {
 		onlyMen := make([]types.GroupParticipant, 0, len(parts))
 		for _, p := range parts {
-			u := ctx.DB.GetUser(p.JID.String())
-			if !looksLikeFemaleName(u.Nome) {
+			nome := ctx.DB.GetUser(p.JID.String()).Nome
+			if nome == "" && !p.PhoneNumber.IsEmpty() {
+				nome = ctx.DB.GetUser(p.PhoneNumber.String()).Nome
+			}
+			if !looksLikeFemaleName(nome) {
 				onlyMen = append(onlyMen, p)
 			}
 		}
