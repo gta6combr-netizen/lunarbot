@@ -692,11 +692,18 @@ func (c *Client) handleMessage(evt *events.Message) {
 				if cmd := c.registry.Get(aiCmd); cmd != nil {
 					if cmd.Name == "ban" || cmd.Name == "kick" {
 						logger.Yellow("[Lunar CMD] %s bloqueado pela política da IA (sem ban automático)", cmd.Name)
+					} else if (cmd.Name == "play" || cmd.Name == "ytmp3" || cmd.Name == "musica" || cmd.Name == "ytmp4") &&
+						!containsAny(strings.ToLower(body), "play", "baixa", "música", "musica", "toca", "som", "audio", "áudio", "video", "vídeo", "mp3", "mp4", "youtube", "http") {
+						logger.Yellow("[Lunar CMD] %s ignorado: usuário não pediu para baixar", cmd.Name)
 					} else if aiDownloadBlocked(evt, body, cmd.Name) {
 						logger.Yellow("[Lunar CMD] %s ignorado: mídia recebida sem pedido de download", cmd.Name)
 					} else {
 						runAsAdmin := isAdmin
 						if cmd.Name == "mute" || cmd.Name == "silenciar" {
+							if !strings.Contains(aiQ, "@") {
+								logger.Yellow("[Lunar CMD] %s ignorado: sem alvo @ explícito", cmd.Name)
+								return
+							}
 							runAsAdmin = true
 							if c.wa != nil && c.wa.Store != nil && c.wa.Store.ID != nil {
 								botUser := c.wa.Store.ID.User
