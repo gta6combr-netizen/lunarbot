@@ -357,13 +357,16 @@ func registerJogos(r *Registry) {
 			}
 			forcaThemes := map[string][]string{
 				"naruto":  {"NARUTO", "SASUKE", "SAKURA", "KAKASHI", "ITACHI", "MADARA", "HINATA", "GAARA", "JIRAIYA", "TSUNADE", "OROCHIMARU", "AKATSUKI", "KONOHA", "SHARINGAN", "RASENGAN"},
-				"anime":   {"GOKU", "VEGETA", "LUFFY", "ZORO", "NARUTO", "SASUKE", "TANJIRO", "NEZUKO", "GOJO", "SUKUNA", "EREN", "MIKASA", "SAITAMA", "ICHIGO"},
+				"anime":     {"GOKU", "VEGETA", "LUFFY", "ZORO", "NARUTO", "SASUKE", "TANJIRO", "NEZUKO", "GOJO", "SUKUNA", "EREN", "MIKASA", "SAITAMA", "ICHIGO"},
+				"one piece": {"LUFFY", "ZORO", "NAMI", "USOPP", "SANJI", "CHOPPER", "ROBIN", "FRANKY", "BROOK", "JINBE", "SHANKS", "KAIDO", "ACE", "SABO"},
 				"futebol": {"FLAMENGO", "PALMEIRAS", "CORINTHIANS", "NEYMAR", "MESSI", "RONALDO", "GOLEIRO", "ATACANTE", "PENALTI", "ESCANTEIO", "LIBERTADORES", "BRASILEIRAO"},
 				"animais": {"ELEFANTE", "CACHORRO", "BORBOLETA", "LEAO", "TIGRE", "GIRAFA", "PINGUIM", "GOLFINHO", "TUBARAO", "CROCODILO", "MACACO", "AGUIA"},
 				"jogos":   {"MINECRAFT", "FORTNITE", "VALORANT", "FREEFIRE", "ROBLOX", "POKEMON", "ZELDA", "MARIO", "GTA", "COUNTER", "LOL", "CLASH"},
 				"filmes":  {"VINGADORES", "TITANIC", "AVATAR", "MATRIX", "BATMAN", "CORINGA", "INTERESTELAR", "GLADIADOR", "SHREK", "FROZEN"},
 				"paises":  {"BRASIL", "JAPAO", "ARGENTINA", "PORTUGAL", "FRANCA", "ALEMANHA", "ITALIA", "ESPANHA", "CANADA", "MEXICO"},
-				"comidas": {"MORANGO", "CHOCOLATE", "PIZZARIA", "HAMBURGUER", "LASANHA", "FEIJOADA", "CHURRASCO", "BRIGADEIRO", "COXINHA", "PASTEL"},
+				"comidas":    {"MORANGO", "CHOCOLATE", "PIZZARIA", "HAMBURGUER", "LASANHA", "FEIJOADA", "CHURRASCO", "BRIGADEIRO", "COXINHA", "PASTEL"},
+				"cantor pop": {"ANITTA", "RIHANNA", "BEYONCE", "ADELE", "TAYLOR", "SHAKIRA", "MADONNA", "JUSTIN", "ARIANA", "WEEKND", "BRUNO", "KATY"},
+				"pop":        {"ANITTA", "RIHANNA", "BEYONCE", "ADELE", "TAYLOR", "SHAKIRA", "MADONNA", "JUSTIN", "ARIANA", "WEEKND", "BRUNO", "KATY"},
 			}
 			words := []string{
 				"ELEFANTE", "COMPUTADOR", "BRASIL", "INTERNET", "RELOGIO", "MONTANHA",
@@ -374,6 +377,9 @@ func registerJogos(r *Registry) {
 			customWord := ""
 			if strings.HasPrefix(qLower, "tema ") {
 				tKey := strings.TrimSpace(strings.TrimPrefix(qLower, "tema "))
+				for _, prep := range []string{"de ", "do ", "da "} {
+					tKey = strings.TrimSpace(strings.TrimPrefix(tKey, prep))
+				}
 				if list, exists := forcaThemes[tKey]; exists {
 					words = list
 				} else {
