@@ -649,9 +649,21 @@ func (c *Client) handleMessage(evt *events.Message) {
 					return
 				}
 			}
-			if containsAny(strings.ToLower(body), "terminar a partida", "encerrar a partida", "encerrar forca", "terminar forca", "parar forca", "parar a forca") {
+			if containsAny(strings.ToLower(body), "terminar a partida", "encerrar a partida", "encerrar forca", "terminar forca", "parar forca", "parar a forca", "cancelar forca", "fechar forca") {
 				if cmd := c.registry.Get("forca"); cmd != nil {
 					c.executeCommand(evt, cmd, chat, permSender, isGroup, isDono, isAdmin, isSuperAdmin, isBotAdmin, isVip, groupInfo, groupName, prefix, "forca", []string{"encerrar"}, "encerrar", body)
+					return
+				}
+			}
+			if containsAny(strings.ToLower(body), "dar uma dica", "me da uma dica", "me dá uma dica", "uma dica", "manda uma dica", "quero dica", "me ajuda") {
+				if cmd := c.registry.Get("forca"); cmd != nil {
+					c.executeCommand(evt, cmd, chat, permSender, isGroup, isDono, isAdmin, isSuperAdmin, isBotAdmin, isVip, groupInfo, groupName, prefix, "forca", []string{"dica"}, "dica", body)
+					return
+				}
+			}
+			if containsAny(strings.ToLower(body), "dar a resposta", "qual a resposta", "qual é a resposta", "revelar palavra", "qual a palavra", "desisto", "fala a palavra") {
+				if cmd := c.registry.Get("forca"); cmd != nil {
+					c.executeCommand(evt, cmd, chat, permSender, isGroup, isDono, isAdmin, isSuperAdmin, isBotAdmin, isVip, groupInfo, groupName, prefix, "forca", []string{"resposta"}, "resposta", body)
 					return
 				}
 			}
@@ -675,9 +687,21 @@ func (c *Client) handleMessage(evt *events.Message) {
 					return
 				}
 			}
-			if containsAny(strings.ToLower(body), "terminar a partida", "encerrar a partida", "encerrar forca", "terminar forca", "parar forca", "parar a forca") {
+			if containsAny(strings.ToLower(body), "terminar a partida", "encerrar a partida", "encerrar forca", "terminar forca", "parar forca", "parar a forca", "cancelar forca", "fechar forca") {
 				if cmd := c.registry.Get("forca"); cmd != nil {
 					c.executeCommand(evt, cmd, chat, permSender, isGroup, isDono, isAdmin, isSuperAdmin, isBotAdmin, isVip, groupInfo, groupName, prefix, "forca", []string{"encerrar"}, "encerrar", body)
+					return
+				}
+			}
+			if containsAny(strings.ToLower(body), "dar uma dica", "me da uma dica", "me dá uma dica", "uma dica", "manda uma dica", "quero dica", "me ajuda") {
+				if cmd := c.registry.Get("forca"); cmd != nil {
+					c.executeCommand(evt, cmd, chat, permSender, isGroup, isDono, isAdmin, isSuperAdmin, isBotAdmin, isVip, groupInfo, groupName, prefix, "forca", []string{"dica"}, "dica", body)
+					return
+				}
+			}
+			if containsAny(strings.ToLower(body), "dar a resposta", "qual a resposta", "qual é a resposta", "revelar palavra", "qual a palavra", "desisto", "fala a palavra") {
+				if cmd := c.registry.Get("forca"); cmd != nil {
+					c.executeCommand(evt, cmd, chat, permSender, isGroup, isDono, isAdmin, isSuperAdmin, isBotAdmin, isVip, groupInfo, groupName, prefix, "forca", []string{"resposta"}, "resposta", body)
 					return
 				}
 			}

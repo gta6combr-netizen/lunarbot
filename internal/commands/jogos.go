@@ -244,12 +244,61 @@ func registerJogos(r *Registry) {
 		Name: "forca", Category: "jogos", Description: "Jogo da forca (.forca [letra])",
 		Execute: func(ctx *Context) error {
 			chat := ctx.From.String()
-			words := []string{"ELEFANTE", "COMPUTADOR", "BRASIL", "INTERNET", "RELOGIO", "MONTANHA"}
+			qLower := strings.ToLower(strings.TrimSpace(ctx.Q))
+			if qLower == "sair" || qLower == "encerrar" || qLower == "parar" || qLower == "reset" || qLower == "terminar" {
+				gameMu.Lock()
+				delete(forcaState, chat)
+				gameMu.Unlock()
+				return ctx.Reply("🛑 Partida de Forca encerrada.")
+			}
+			if qLower == "dica" {
+				gameMu.Lock()
+				st, ok := forcaState[chat]
+				gameMu.Unlock()
+				if !ok {
+					return ctx.Reply("❗ Nenhuma partida de Forca ativa.")
+				}
+				var missing []rune
+				for _, ch := range st.Word {
+					if !st.Guessed[ch] {
+						missing = append(missing, ch)
+					}
+				}
+				if len(missing) == 0 {
+					return ctx.Reply("🎉 A palavra já está quase completa!")
+				}
+				hint := missing[randInt(0, len(missing)-1)]
+				return ctx.Reply(fmt.Sprintf("💡 *Dica:* a palavra tem a letra *%c* (%d letras no total).", hint, len([]rune(st.Word))))
+			}
+			if qLower == "resposta" {
+				gameMu.Lock()
+				st, ok := forcaState[chat]
+				delete(forcaState, chat)
+				gameMu.Unlock()
+				if !ok {
+					return ctx.Reply("❗ Nenhuma partida de Forca ativa.")
+				}
+				return ctx.Reply(fmt.Sprintf("🔤 A palavra secreta era: *%s*", st.Word))
+			}
+			words := []string{
+				"ELEFANTE", "COMPUTADOR", "BRASIL", "INTERNET", "RELOGIO", "MONTANHA",
+				"CACHORRO", "MORANGO", "CHOCOLATE", "FUTEBOL", "GUITARRA", "OCEANO",
+				"DIAMANTE", "ASTRONAUTA", "BORBOLETA", "CARNAVAL", "UNIVERSO", "PIZZARIA",
+			}
 			gameMu.Lock()
 			defer gameMu.Unlock()
 			st, ok := forcaState[chat]
 			if !ok || ctx.Q == "" {
-				st.Word = words[randInt(0, len(words)-1)]
+				var pool []string
+				for _, w := range words {
+					if w != st.Word {
+						pool = append(pool, w)
+					}
+				}
+				if len(pool) == 0 {
+					pool = words
+				}
+				st.Word = pool[randInt(0, len(pool)-1)]
 				st.Guessed = make(map[rune]bool)
 				st.Errors = 0
 				forcaState[chat] = st
