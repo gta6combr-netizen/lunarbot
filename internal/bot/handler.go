@@ -637,6 +637,12 @@ func (c *Client) handleMessage(evt *events.Message) {
 			r := []rune(trimmed)[0]
 			if (r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z') {
 				if c.isLunarTriggered(evt, body) {
+			if containsAny(strings.ToLower(body), "terminar a partida", "encerrar a partida", "encerrar forca", "terminar forca", "parar forca", "parar a forca") {
+				if cmd := c.registry.Get("forca"); cmd != nil {
+					c.executeCommand(evt, cmd, chat, permSender, isGroup, isDono, isAdmin, isSuperAdmin, isBotAdmin, isVip, groupInfo, groupName, prefix, "forca", []string{"encerrar"}, "encerrar", body)
+					return
+				}
+			}
 					if cmd := c.registry.Get("forca"); cmd != nil {
 						c.executeCommand(evt, cmd, chat, permSender, isGroup, isDono, isAdmin, isSuperAdmin, isBotAdmin, isVip, groupInfo, groupName, prefix, "forca", []string{trimmed}, trimmed, body)
 						return
@@ -645,6 +651,12 @@ func (c *Client) handleMessage(evt *events.Message) {
 			}
 		}
 		if c.isLunarTriggered(evt, body) {
+			if containsAny(strings.ToLower(body), "terminar a partida", "encerrar a partida", "encerrar forca", "terminar forca", "parar forca", "parar a forca") {
+				if cmd := c.registry.Get("forca"); cmd != nil {
+					c.executeCommand(evt, cmd, chat, permSender, isGroup, isDono, isAdmin, isSuperAdmin, isBotAdmin, isVip, groupInfo, groupName, prefix, "forca", []string{"encerrar"}, "encerrar", body)
+					return
+				}
+			}
 			if isDono && containsAny(strings.ToLower(body), "para de ignorar", "pode responder", "desbloqueia", "volta a responder") {
 				lunarIgnoreMu.Lock()
 				prefixKey := chat.String() + "|"
