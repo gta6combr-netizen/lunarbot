@@ -2,6 +2,7 @@ package commands
 
 import (
 	"fmt"
+	"net/url"
 	"sort"
 	"strconv"
 	"strings"
@@ -28,6 +29,78 @@ var (
 	})
 	velhaGames = make(map[string]*velhaGame)
 )
+
+func fetchJikanForcaWord(tema, avoid string) string {
+	ep := "https://api.jikan.moe/v4/characters?q=" + url.QueryEscape(tema) + "&limit=15"
+	var res struct {
+		Data []struct {
+			Name string `json:"name"`
+		} `json:"data"`
+	}
+	if err := httpGetJSON(ep, &res); err != nil || len(res.Data) == 0 {
+		return ""
+	}
+	var candidates []string
+	for _, ch := range res.Data {
+		for _, part := range strings.Fields(strings.ReplaceAll(ch.Name, ",", " ")) {
+			w := strings.ToUpper(strings.TrimSpace(part))
+			if len(w) < 4 || len(w) > 14 || w == avoid {
+				continue
+			}
+			valid := true
+			for _, r := range w {
+				if r < 'A' || r > 'Z' {
+					valid = false
+					break
+				}
+			}
+			if valid {
+				candidates = append(candidates, w)
+			}
+		}
+	}
+	if len(candidates) == 0 {
+		return ""
+	}
+	return candidates[randInt(0, len(candidates)-1)]
+}
+
+func fetchWikiForcaWord(tema, avoid string) string {
+	ep := "https://pt.wikipedia.org/w/api.php?action=query&list=search&srsearch=" + url.QueryEscape(tema) + "&format=json&srlimit=15"
+	var res struct {
+		Query struct {
+			Search []struct {
+				Title string `json:"title"`
+			} `json:"search"`
+		} `json:"query"`
+	}
+	if err := httpGetJSON(ep, &res); err != nil || len(res.Query.Search) == 0 {
+		return ""
+	}
+	var candidates []string
+	for _, s := range res.Query.Search {
+		for _, part := range strings.Fields(s.Title) {
+			w := strings.ToUpper(strings.TrimSpace(part))
+			if len(w) < 4 || len(w) > 14 || w == avoid {
+				continue
+			}
+			valid := true
+			for _, r := range w {
+				if r < 'A' || r > 'Z' {
+					valid = false
+					break
+				}
+			}
+			if valid {
+				candidates = append(candidates, w)
+			}
+		}
+	}
+	if len(candidates) == 0 {
+		return ""
+	}
+	return candidates[randInt(0, len(candidates)-1)]
+}
 
 func registerJogos(r *Registry) {
 	r.Register(&Command{
@@ -278,27 +351,60 @@ func registerJogos(r *Registry) {
 				if !ok {
 					return ctx.Reply("❗ Nenhuma partida de Forca ativa.")
 				}
-				return ctx.Reply(fmt.Sprintf("🔤 A palavra secreta era: *%s*", st.Word))
+				_, used := forcaMaskAndUsed(st.Word, st.Guessed)
+				img, err := renderForcaCard(st.Word, st.Errors, 6, used, "A palavra era: "+st.Word)
+				return sendCard(ctx, img, err, fmt.Sprintf("🔤 A palavra secreta era: *%s*", st.Word))
+			}
+			forcaThemes := map[string][]string{
+				"naruto":  {"NARUTO", "SASUKE", "SAKURA", "KAKASHI", "ITACHI", "MADARA", "HINATA", "GAARA", "JIRAIYA", "TSUNADE", "OROCHIMARU", "AKATSUKI", "KONOHA", "SHARINGAN", "RASENGAN"},
+				"anime":   {"GOKU", "VEGETA", "LUFFY", "ZORO", "NARUTO", "SASUKE", "TANJIRO", "NEZUKO", "GOJO", "SUKUNA", "EREN", "MIKASA", "SAITAMA", "ICHIGO"},
+				"futebol": {"FLAMENGO", "PALMEIRAS", "CORINTHIANS", "NEYMAR", "MESSI", "RONALDO", "GOLEIRO", "ATACANTE", "PENALTI", "ESCANTEIO", "LIBERTADORES", "BRASILEIRAO"},
+				"animais": {"ELEFANTE", "CACHORRO", "BORBOLETA", "LEAO", "TIGRE", "GIRAFA", "PINGUIM", "GOLFINHO", "TUBARAO", "CROCODILO", "MACACO", "AGUIA"},
+				"jogos":   {"MINECRAFT", "FORTNITE", "VALORANT", "FREEFIRE", "ROBLOX", "POKEMON", "ZELDA", "MARIO", "GTA", "COUNTER", "LOL", "CLASH"},
+				"filmes":  {"VINGADORES", "TITANIC", "AVATAR", "MATRIX", "BATMAN", "CORINGA", "INTERESTELAR", "GLADIADOR", "SHREK", "FROZEN"},
+				"paises":  {"BRASIL", "JAPAO", "ARGENTINA", "PORTUGAL", "FRANCA", "ALEMANHA", "ITALIA", "ESPANHA", "CANADA", "MEXICO"},
+				"comidas": {"MORANGO", "CHOCOLATE", "PIZZARIA", "HAMBURGUER", "LASANHA", "FEIJOADA", "CHURRASCO", "BRIGADEIRO", "COXINHA", "PASTEL"},
 			}
 			words := []string{
 				"ELEFANTE", "COMPUTADOR", "BRASIL", "INTERNET", "RELOGIO", "MONTANHA",
 				"CACHORRO", "MORANGO", "CHOCOLATE", "FUTEBOL", "GUITARRA", "OCEANO",
 				"DIAMANTE", "ASTRONAUTA", "BORBOLETA", "CARNAVAL", "UNIVERSO", "PIZZARIA",
 			}
+			isTheme := false
+			customWord := ""
+			if strings.HasPrefix(qLower, "tema ") {
+				tKey := strings.TrimSpace(strings.TrimPrefix(qLower, "tema "))
+				if list, exists := forcaThemes[tKey]; exists {
+					words = list
+				} else {
+					customWord = fetchJikanForcaWord(tKey, "")
+					if customWord == "" {
+						customWord = fetchWikiForcaWord(tKey, "")
+					}
+				}
+				isTheme = true
+			} else if list, exists := forcaThemes[qLower]; exists {
+				words = list
+				isTheme = true
+			}
 			gameMu.Lock()
 			defer gameMu.Unlock()
 			st, ok := forcaState[chat]
-			if !ok || ctx.Q == "" {
-				var pool []string
-				for _, w := range words {
-					if w != st.Word {
-						pool = append(pool, w)
+			if !ok || ctx.Q == "" || isTheme {
+				if customWord != "" {
+					st.Word = customWord
+				} else {
+					var pool []string
+					for _, w := range words {
+						if w != st.Word {
+							pool = append(pool, w)
+						}
 					}
+					if len(pool) == 0 {
+						pool = words
+					}
+					st.Word = pool[randInt(0, len(pool)-1)]
 				}
-				if len(pool) == 0 {
-					pool = words
-				}
-				st.Word = pool[randInt(0, len(pool)-1)]
 				st.Guessed = make(map[rune]bool)
 				st.Errors = 0
 				forcaState[chat] = st
