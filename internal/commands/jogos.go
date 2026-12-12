@@ -1,12 +1,17 @@
 package commands
 
 import (
+	"bytes"
+	"encoding/json"
 	"fmt"
+	"net/http"
 	"net/url"
+	"os"
 	"sort"
 	"strconv"
 	"strings"
 	"sync"
+	"time"
 )
 
 type velhaGame struct {
@@ -29,6 +34,55 @@ var (
 	})
 	velhaGames = make(map[string]*velhaGame)
 )
+
+func fetchAIForcaWord(tema, avoid string) string {
+	groqKey := strings.TrimSpace(os.Getenv("GROQ_API_KEY"))
+	if groqKey == "" {
+		return ""
+	}
+	prompt := fmt.Sprintf("Dê apenas 1 palavra simples (sem espaços, sem acentos, só letras A-Z, entre 4 e 12 letras) sobre o tema: %s. Não use a palavra %s. Responda SOMENTE a palavra.", tema, avoid)
+	payload, _ := json.Marshal(map[string]any{
+		"model": "llama-3.3-70b-versatile",
+		"messages": []map[string]string{
+			{"role": "user", "content": prompt},
+		},
+		"max_tokens":  16,
+		"temperature": 0.9,
+	})
+	req, err := http.NewRequest("POST", "https://api.groq.com/openai/v1/chat/completions", bytes.NewReader(payload))
+	if err != nil {
+		return ""
+	}
+	req.Header.Set("Authorization", "Bearer "+groqKey)
+	req.Header.Set("Content-Type", "application/json")
+	client := &http.Client{Timeout: 6 * time.Second}
+	resp, err := client.Do(req)
+	if err != nil {
+		return ""
+	}
+	defer resp.Body.Close()
+	var out struct {
+		Choices []struct {
+			Message struct {
+				Content string `json:"content"`
+			} `json:"message"`
+		} `json:"choices"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&out); err != nil || len(out.Choices) == 0 {
+		return ""
+	}
+	w := strings.ToUpper(strings.TrimSpace(stripAccentsForca(out.Choices[0].Message.Content)))
+	w = strings.Fields(w)[0]
+	if len(w) < 4 || len(w) > 14 || w == avoid {
+		return ""
+	}
+	for _, r := range w {
+		if r < 'A' || r > 'Z' {
+			return ""
+		}
+	}
+	return w
+}
 
 func fetchJikanForcaWord(tema, avoid string) string {
 	ep := "https://api.jikan.moe/v4/characters?q=" + url.QueryEscape(tema) + "&limit=15"
@@ -395,7 +449,10 @@ func registerJogos(r *Registry) {
 				if list, exists := forcaThemes[tKey]; exists {
 					words = list
 				} else {
-					customWord = fetchJikanForcaWord(tKey, "")
+					customWord = fetchAIForcaWord(tKey, "")
+					if customWord == "" {
+						customWord = fetchJikanForcaWord(tKey, "")
+					}
 					if customWord == "" {
 						customWord = fetchWikiForcaWord(tKey, "")
 					}
