@@ -637,6 +637,18 @@ func (c *Client) handleMessage(evt *events.Message) {
 			r := []rune(trimmed)[0]
 			if (r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z') {
 				if c.isLunarTriggered(evt, body) {
+			if gameCmd := map[string]string{
+				"forca": "forca", "velha": "velha", "jogo da velha": "velha",
+				"minado": "minado", "campo minado": "minado", "gartic": "gartic",
+				"akinator": "akinator", "jokenpo": "jokenpo", "anagrama": "anagrama",
+				"quiz": "quiz", "mathquiz": "mathquiz", "adivinha": "adivinha",
+				"memoria": "memoria", "slot": "slot", "dado": "dado", "moeda": "moeda",
+			}[strings.ToLower(strings.TrimSpace(body))]; gameCmd != "" {
+				if cmd := c.registry.Get(gameCmd); cmd != nil {
+					c.executeCommand(evt, cmd, chat, permSender, isGroup, isDono, isAdmin, isSuperAdmin, isBotAdmin, isVip, groupInfo, groupName, prefix, gameCmd, nil, "", body)
+					return
+				}
+			}
 			if containsAny(strings.ToLower(body), "terminar a partida", "encerrar a partida", "encerrar forca", "terminar forca", "parar forca", "parar a forca") {
 				if cmd := c.registry.Get("forca"); cmd != nil {
 					c.executeCommand(evt, cmd, chat, permSender, isGroup, isDono, isAdmin, isSuperAdmin, isBotAdmin, isVip, groupInfo, groupName, prefix, "forca", []string{"encerrar"}, "encerrar", body)
@@ -651,6 +663,18 @@ func (c *Client) handleMessage(evt *events.Message) {
 			}
 		}
 		if c.isLunarTriggered(evt, body) {
+			if gameCmd := map[string]string{
+				"forca": "forca", "velha": "velha", "jogo da velha": "velha",
+				"minado": "minado", "campo minado": "minado", "gartic": "gartic",
+				"akinator": "akinator", "jokenpo": "jokenpo", "anagrama": "anagrama",
+				"quiz": "quiz", "mathquiz": "mathquiz", "adivinha": "adivinha",
+				"memoria": "memoria", "slot": "slot", "dado": "dado", "moeda": "moeda",
+			}[strings.ToLower(strings.TrimSpace(body))]; gameCmd != "" {
+				if cmd := c.registry.Get(gameCmd); cmd != nil {
+					c.executeCommand(evt, cmd, chat, permSender, isGroup, isDono, isAdmin, isSuperAdmin, isBotAdmin, isVip, groupInfo, groupName, prefix, gameCmd, nil, "", body)
+					return
+				}
+			}
 			if containsAny(strings.ToLower(body), "terminar a partida", "encerrar a partida", "encerrar forca", "terminar forca", "parar forca", "parar a forca") {
 				if cmd := c.registry.Get("forca"); cmd != nil {
 					c.executeCommand(evt, cmd, chat, permSender, isGroup, isDono, isAdmin, isSuperAdmin, isBotAdmin, isVip, groupInfo, groupName, prefix, "forca", []string{"encerrar"}, "encerrar", body)
