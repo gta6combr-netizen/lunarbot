@@ -633,6 +633,17 @@ func (c *Client) handleMessage(evt *events.Message) {
 		if body != "" {
 			c.db.AddScopedXP(chat.String(), permSender.String(), c.cfg.Moeda.XpPorMensagem, c.cfg.Niveis.XpBase, c.cfg.Niveis.Multiplicador)
 		}
+		if trimmed := strings.TrimSpace(body); len([]rune(trimmed)) == 1 {
+			r := []rune(trimmed)[0]
+			if (r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z') {
+				if c.isLunarTriggered(evt, body) {
+					if cmd := c.registry.Get("forca"); cmd != nil {
+						c.executeCommand(evt, cmd, chat, permSender, isGroup, isDono, isAdmin, isSuperAdmin, isBotAdmin, isVip, groupInfo, groupName, prefix, "forca", []string{trimmed}, trimmed, body)
+						return
+					}
+				}
+			}
+		}
 		if c.isLunarTriggered(evt, body) {
 			if isDono && containsAny(strings.ToLower(body), "para de ignorar", "pode responder", "desbloqueia", "volta a responder") {
 				lunarIgnoreMu.Lock()
@@ -717,6 +728,10 @@ func (c *Client) handleMessage(evt *events.Message) {
 									aiArgs = filtered
 									aiQ = strings.Join(filtered, " ")
 								}
+							}
+							if !strings.Contains(aiQ, "@") {
+								logger.Yellow("[Lunar CMD] %s ignorado: sem alvo @ válido após remover bot", cmd.Name)
+								return
 							}
 						}
 						c.executeCommand(evt, cmd, chat, permSender, isGroup, isDono, runAsAdmin, isSuperAdmin, isBotAdmin, isVip, groupInfo, groupName, prefix, aiCmd, aiArgs, aiQ, body)
