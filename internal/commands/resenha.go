@@ -1,6 +1,7 @@
 package commands
 
 import (
+	"context"
 	"fmt"
 	"net/url"
 	"os"
@@ -153,6 +154,16 @@ func runZoeiraRank(ctx *Context, emoji, title, statLabel string) error {
 			nome := ctx.DB.GetUser(p.JID.String()).Nome
 			if nome == "" && !p.PhoneNumber.IsEmpty() {
 				nome = ctx.DB.GetUser(p.PhoneNumber.String()).Nome
+			}
+			if nome == "" {
+				if raw := ctx.Bot.Raw(); raw != nil && raw.Store != nil && raw.Store.Contacts != nil {
+					if c, err := raw.Store.Contacts.GetContact(context.Background(), p.JID); err == nil {
+						nome = c.PushName
+						if nome == "" {
+							nome = c.FullName
+						}
+					}
+				}
 			}
 			if !looksLikeFemaleName(nome) {
 				onlyMen = append(onlyMen, p)
@@ -423,17 +434,17 @@ func registerResenha(r *Registry) {
 	})
 
 	reactions := []gifReactionSpec{
-		{Name: "beijo", Aliases: []string{"kiss", "beijar", "beijinho"}, Emoji: "💋", Verb: "beijou", GifFile: "beijo.gif", WaifuEP: "kiss"},
-		{Name: "abraco", Aliases: []string{"abracar", "abraço", "abraçar", "abracarforte", "hug"}, Emoji: "🤗", Verb: "abraçou", GifFile: "abracar.gif", WaifuEP: "hug"},
-		{Name: "tapa", Aliases: []string{"slap", "tapear"}, Emoji: "👋", Verb: "deu um tapa em", GifFile: "tapa.gif", WaifuEP: "slap"},
-		{Name: "soco", Aliases: []string{"socar", "punch"}, Emoji: "👊", Verb: "deu um soco em", GifFile: "soco.gif", WaifuEP: "punch"},
-		{Name: "chute", Aliases: []string{"chutar", "kick_fun"}, Emoji: "🦵", Verb: "chutou", GifFile: "chute.gif", WaifuEP: "kick"},
-		{Name: "mordida", Aliases: []string{"morder", "bite"}, Emoji: "😈", Verb: "mordeu", GifFile: "mordida.gif", WaifuEP: "bite"},
+		{Name: "beijo", Aliases: []string{"kiss", "beijar", "beijinho", "bitoca", "selinho", "beijao"}, Emoji: "💋", Verb: "beijou", GifFile: "beijo.gif", WaifuEP: "kiss"},
+		{Name: "abraco", Aliases: []string{"abracar", "abraço", "abraçar", "abracarforte", "hug", "abracao"}, Emoji: "🤗", Verb: "abraçou", GifFile: "abracar.gif", WaifuEP: "hug"},
+		{Name: "tapa", Aliases: []string{"slap", "tapear", "tapao", "bofetada", "tabefe", "pescotapa"}, Emoji: "👋", Verb: "deu um tapa em", GifFile: "tapa.gif", WaifuEP: "slap"},
+		{Name: "soco", Aliases: []string{"socar", "punch", "socao", "murro", "porrada"}, Emoji: "👊", Verb: "deu um soco em", GifFile: "soco.gif", WaifuEP: "punch"},
+		{Name: "chute", Aliases: []string{"chutar", "kick_fun", "bicuda", "voadora"}, Emoji: "🦵", Verb: "chutou", GifFile: "chute.gif", WaifuEP: "kick"},
+		{Name: "mordida", Aliases: []string{"morder", "bite", "mordiscada", "nhac"}, Emoji: "😈", Verb: "mordeu", GifFile: "mordida.gif", WaifuEP: "bite"},
 		{Name: "carinho", Aliases: []string{"acariciar", "pat", "cafune", "cafuné"}, Emoji: "🥰", Verb: "fez carinho em", GifFile: "carinho.gif", WaifuEP: "pat"},
 		{Name: "lambida", Aliases: []string{"lamber", "lick"}, Emoji: "👅", Verb: "lambeu", GifFile: "lambida.gif", WaifuEP: "lick"},
 		{Name: "apertao", Aliases: []string{"apertar", "cuddle"}, Emoji: "🫂", Verb: "apertou", GifFile: "apertao.gif", WaifuEP: "cuddle"},
 		{Name: "cafunecabeca", Aliases: []string{"headpat"}, Emoji: "💆", Verb: "fez cafuné em", GifFile: "carinho_cabeca.gif", WaifuEP: "pat"},
-		{Name: "matar", Aliases: []string{"kill"}, Emoji: "🔪", Verb: "eliminou", WaifuEP: "kill"},
+		{Name: "matar", Aliases: []string{"kill", "executar", "finalizar", "fuzilar"}, Emoji: "🔪", Verb: "eliminou", WaifuEP: "kill"},
 		{Name: "cutucar", Aliases: []string{"poke"}, Emoji: "👉", Verb: "cutucou", WaifuEP: "poke"},
 		{Name: "piscar", Aliases: []string{"wink"}, Emoji: "😉", Verb: "piscou para", WaifuEP: "wink"},
 		{Name: "corar", Aliases: []string{"blush"}, Emoji: "😳", Verb: "corou por causa de", WaifuEP: "blush"},
@@ -446,11 +457,11 @@ func registerResenha(r *Registry) {
 		{Name: "aplaudir", Aliases: []string{"palmas", "clap"}, Emoji: "👏", Verb: "aplaudiu", WaifuEP: "clap"},
 		{Name: "tocaai", Aliases: []string{"highfive", "hi5"}, Emoji: "🙌", Verb: "deu um toca aqui em", WaifuEP: "highfive"},
 		{Name: "segurar", Aliases: []string{"handhold", "maosdadas"}, Emoji: "🤝", Verb: "segurou a mão de", WaifuEP: "handhold"},
-		{Name: "bonk", Aliases: []string{"martelo"}, Emoji: "🔨", Verb: "deu um bonk em", WaifuEP: "bonk"},
+		{Name: "bonk", Aliases: []string{"martelo", "martelada", "paulada"}, Emoji: "🔨", Verb: "deu um bonk em", WaifuEP: "bonk"},
 		{Name: "yeet", Aliases: []string{"arremessar"}, Emoji: "🚀", Verb: "arremessou", WaifuEP: "yeet"},
 		{Name: "feliz", Aliases: []string{"happy", "alegre"}, Emoji: "✨", Verb: "ficou feliz por causa de", WaifuEP: "happy"},
 		{Name: "encarar", Aliases: []string{"glare", "stare"}, Emoji: "👀", Verb: "encarou", WaifuEP: "glare"},
-		{Name: "tiro", Aliases: []string{"atirar", "shoot"}, Emoji: "🔫", Verb: "atirou em", WaifuEP: "shoot"},
+		{Name: "tiro", Aliases: []string{"atirar", "shoot", "bala", "pipoco", "headshot"}, Emoji: "🔫", Verb: "atirou em", WaifuEP: "shoot"},
 		{Name: "mama", Aliases: []string{"mamar"}, Emoji: "🍼", Verb: "mamou", WaifuEP: "lick"},
 		{Name: "dormir", Aliases: []string{"soneca", "sleep"}, Emoji: "😴", Verb: "dormiu no colo de", WaifuEP: "sleep"},
 		{Name: "fumar", Aliases: []string{"smoke"}, Emoji: "🚬", Verb: "fumou com", WaifuEP: "smoke"},
