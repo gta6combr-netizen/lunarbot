@@ -65,6 +65,18 @@ func fetchJikanForcaWord(tema, avoid string) string {
 	return candidates[randInt(0, len(candidates)-1)]
 }
 
+func stripAccentsForca(s string) string {
+	r := strings.NewReplacer(
+		"á", "a", "à", "a", "ã", "a", "â", "a", "Á", "A", "À", "A", "Ã", "A", "Â", "A",
+		"é", "e", "ê", "e", "É", "E", "Ê", "E",
+		"í", "i", "Í", "I",
+		"ó", "o", "õ", "o", "ô", "o", "Ó", "O", "Õ", "O", "Ô", "O",
+		"ú", "u", "ü", "u", "Ú", "U", "Ü", "U",
+		"ç", "c", "Ç", "C",
+	)
+	return r.Replace(s)
+}
+
 func fetchWikiForcaWord(tema, avoid string) string {
 	ep := "https://pt.wikipedia.org/w/api.php?action=query&list=search&srsearch=" + url.QueryEscape(tema) + "&format=json&srlimit=15"
 	var res struct {
@@ -80,7 +92,7 @@ func fetchWikiForcaWord(tema, avoid string) string {
 	var candidates []string
 	for _, s := range res.Query.Search {
 		for _, part := range strings.Fields(s.Title) {
-			w := strings.ToUpper(strings.TrimSpace(part))
+			w := strings.ToUpper(strings.TrimSpace(stripAccentsForca(part)))
 			if len(w) < 4 || len(w) > 14 || w == avoid {
 				continue
 			}
