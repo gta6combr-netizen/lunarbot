@@ -1116,6 +1116,15 @@ func (c *Client) askLunarGemini(chatID, senderJID, senderName, body string, isDo
 			logger.Yellow("[Lunar Persona] Groq fallback failed: %v", groqErr)
 		}
 	}
+	if ainoKey := strings.TrimSpace(os.Getenv("AINOLOGIN_API_KEY")); ainoKey != "" {
+		logger.Yellow("[Lunar Persona] trying AINoLogin fallback")
+		if ainoReply, ainoErr := c.openAIChatWithImage("AINoLogin", "https://api.ainologin.com/v1", ainoKey, "notrack-uncensored", systemPrompt, hist, userMsg, nil, ""); ainoErr == nil && ainoReply != "" {
+			logger.Green("[Lunar Reply] provider=ainologin")
+			return ainoReply, nil
+		} else if ainoErr != nil {
+			logger.Yellow("[Lunar Persona] AINoLogin fallback failed: %v", ainoErr)
+		}
+	}
 	// tone lock and anti-echo rules stay in force.
 	if c.cfg != nil && c.cfg.HMSAPIKey != "" {
 		logger.Yellow("[Lunar Persona] Gemini unavailable, trying HMS fallback")
