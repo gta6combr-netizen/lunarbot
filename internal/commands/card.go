@@ -917,18 +917,39 @@ func makeStickerFace(rootDir string, size float64) font.Face {
 
 func renderTextStickerFrames(rootDir, text string, bg, fg color.RGBA) ([][]byte, error) {
 	const w, h = 512, 430
-	f := makeStickerFace(rootDir, 68)
+	fontSize := 68.0
+	var f font.Face
+	var fullLines []string
+	var lineH int
+	for _, sz := range []float64{68, 54, 44, 36, 30, 24, 20, 16} {
+		if f != nil {
+			_ = f.Close()
+		}
+		f = makeStickerFace(rootDir, sz)
+		if f == nil {
+			continue
+		}
+		fontSize = sz
+		lineH = int(fontSize * 1.12)
+		fullLines = wrapText(f, text, 450)
+		if len(fullLines)*lineH <= h-32 || sz == 16 {
+			break
+		}
+	}
 	if f == nil {
 		return nil, fmt.Errorf("font unavailable")
 	}
 	defer f.Close()
 
-	fullLines := wrapText(f, text, 420)
 	if len(fullLines) == 0 {
 		return nil, fmt.Errorf("empty text")
 	}
-	if len(fullLines) > 5 {
-		fullLines = fullLines[:5]
+	maxLines := (h - 36) / lineH
+	if maxLines < 1 {
+		maxLines = 1
+	}
+	if len(fullLines) > maxLines {
+		fullLines = fullLines[:maxLines]
 	}
 
 	totalRunes := 0
@@ -950,9 +971,9 @@ func renderTextStickerFrames(rootDir, text string, bg, fg color.RGBA) ([][]byte,
 		letterEnds = []int{totalRunes}
 	}
 	const (
-		targetMaxFrames = 72 // ~7s a 10fps, dentro do limite de figurinha animada
-		framesPerLetter = 3  // 300ms por letra a 10fps: dá pra acompanhar letra a letra
-		finalHoldFrames = 8
+		targetMaxFrames = 45 // ~4.5s a 10fps, cabe inteiro no loop do WhatsApp
+		framesPerLetter = 2
+		finalHoldFrames = 10
 	)
 	budget := targetMaxFrames - finalHoldFrames
 	// Texto muito longo não cabe letra a letra sem estourar o limite: aí
@@ -977,7 +998,7 @@ func renderTextStickerFrames(rootDir, text string, bg, fg color.RGBA) ([][]byte,
 		counts = append(counts, totalRunes)
 	}
 
-	lineH := 74
+	// lineH already computed above
 	startY := (h-(len(fullLines)-1)*lineH)/2 + 22
 
 	var frames [][]byte
