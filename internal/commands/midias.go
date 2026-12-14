@@ -738,7 +738,7 @@ func registerMidias(r *Registry) {
 				if !fits {
 					return ctx.Reply("❌ Não consegui compactar esse vídeo em figurinha. Tenta outro trecho.")
 				}
-				ogg, err := runFFmpeg(ctx, data, "mp4", "ogg", []string{"-t", fmt.Sprintf("%d", clipSecs), "-vn", "-c:a", "libopus", "-b:a", "48k", "-ac", "1", "-ar", "48000"})
+				ogg, err := runFFmpeg(ctx, data, "mp4", "ogg", []string{"-t", fmt.Sprintf("%d", clipSecs), "-vn", "-c:a", "libopus", "-b:a", "64k", "-ac", "1", "-ar", "48000"})
 				if err != nil {
 					_ = ctx.SendSticker(webp)
 					return ctx.Reply("⚠️ Figurinha enviada sem áudio (o vídeo não possui faixa de áudio válida).")
@@ -753,12 +753,12 @@ func registerMidias(r *Registry) {
 				rate int
 				qv   int
 			}{
-				{512, 30, 70},
-				{448, 30, 55},
-				{384, 30, 45},
-				{320, 30, 35},
-				{256, 30, 26},
-				{256, 24, 22},
+				{512, 30, 80},
+				{448, 30, 68},
+				{384, 30, 56},
+				{320, 24, 45},
+				{256, 24, 38},
+				{256, 20, 30},
 			}
 			var webp []byte
 			for _, a := range waveAttempts {
