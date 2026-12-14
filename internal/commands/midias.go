@@ -832,7 +832,7 @@ func registerMidias(r *Registry) {
 				}
 			}
 			outWebp := filepath.Join(frameDir, "out.webp")
-			cmd := exec.Command("ffmpeg", "-y", "-framerate", "10", "-i", filepath.Join(frameDir, "f_%03d.png"),
+			cmd := exec.Command("ffmpeg", "-y", "-framerate", "7", "-i", filepath.Join(frameDir, "f_%03d.png"),
 				"-vf", "gblur=sigma=0.8,scale=512:512,setsar=1", "-vcodec", "libwebp", "-lossless", "0", "-q:v", "80", "-loop", "0", "-an", outWebp)
 			if out, err := cmd.CombinedOutput(); err != nil {
 				return ctx.Reply("❌ Erro ao animar figurinha: " + string(out))
