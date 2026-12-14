@@ -971,9 +971,9 @@ func renderTextStickerFrames(rootDir, text string, bg, fg color.RGBA) ([][]byte,
 		letterEnds = []int{totalRunes}
 	}
 	const (
-		targetMaxFrames = 45 // ~4.5s a 10fps, cabe inteiro no loop do WhatsApp
+		targetMaxFrames = 60 // ~6s a 10fps
 		framesPerLetter = 2
-		finalHoldFrames = 10
+		finalHoldFrames = 14
 	)
 	budget := targetMaxFrames - finalHoldFrames
 	// Texto muito longo não cabe letra a letra sem estourar o limite: aí
