@@ -971,9 +971,9 @@ func renderTextStickerFrames(rootDir, text string, bg, fg color.RGBA) ([][]byte,
 		letterEnds = []int{totalRunes}
 	}
 	const (
-		targetMaxFrames = 60 // ~6s a 10fps
-		framesPerLetter = 2
-		finalHoldFrames = 14
+		targetMaxFrames = 72 // ~7s a 10fps, dentro do limite de figurinha animada
+		framesPerLetter = 3  // 300ms por letra a 10fps: dá pra acompanhar letra a letra
+		finalHoldFrames = 8
 	)
 	budget := targetMaxFrames - finalHoldFrames
 	// Texto muito longo não cabe letra a letra sem estourar o limite: aí
