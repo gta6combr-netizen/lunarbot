@@ -157,6 +157,7 @@ func registerDono(r *Registry) {
 			if target.IsEmpty() {
 				return ctx.Reply("❗ Informe o usuário.")
 			}
+			target = ctx.Bot.ResolvePN(target)
 			_, err := ctx.Bot.Raw().UpdateBlocklist(context.Background(), target, events.BlocklistChangeActionBlock, "")
 			if err != nil {
 				return ctx.Reply("❌ Erro: " + err.Error())
@@ -173,6 +174,7 @@ func registerDono(r *Registry) {
 			if target.IsEmpty() {
 				return ctx.Reply("❗ Informe o usuário.")
 			}
+			target = ctx.Bot.ResolvePN(target)
 			_, err := ctx.Bot.Raw().UpdateBlocklist(context.Background(), target, events.BlocklistChangeActionUnblock, "")
 			if err != nil {
 				return ctx.Reply("❌ Erro: " + err.Error())
