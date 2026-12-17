@@ -410,6 +410,9 @@ func (c *Client) handleMessage(evt *events.Message) {
 	if !isGroup && permSender.Server == types.HiddenUserServer && chat.Server == types.DefaultUserServer {
 		permSender = chat.ToNonAD()
 	}
+	if commands.IsBotBlocked(permSender.User) {
+		return
+	}
 
 	prefix := c.cfg.Prefix
 	if isGroup {
@@ -637,6 +640,15 @@ func (c *Client) handleMessage(evt *events.Message) {
 			r := []rune(trimmed)[0]
 			if (r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z') {
 				if c.isLunarTriggered(evt, body) {
+			if idx := strings.Index(strings.ToLower(body), "forca tema "); idx >= 0 {
+				tema := strings.TrimSpace(body[idx+len("forca tema "):])
+				if tema != "" {
+					if cmd := c.registry.Get("forca"); cmd != nil {
+						c.executeCommand(evt, cmd, chat, permSender, isGroup, isDono, isAdmin, isSuperAdmin, isBotAdmin, isVip, groupInfo, groupName, prefix, "forca", []string{"tema", tema}, "tema "+tema, body)
+						return
+					}
+				}
+			}
 			if gameCmd := map[string]string{
 				"forca": "forca", "velha": "velha", "jogo da velha": "velha",
 				"minado": "minado", "campo minado": "minado", "gartic": "gartic",
@@ -675,6 +687,15 @@ func (c *Client) handleMessage(evt *events.Message) {
 			}
 		}
 		if c.isLunarTriggered(evt, body) {
+			if idx := strings.Index(strings.ToLower(body), "forca tema "); idx >= 0 {
+				tema := strings.TrimSpace(body[idx+len("forca tema "):])
+				if tema != "" {
+					if cmd := c.registry.Get("forca"); cmd != nil {
+						c.executeCommand(evt, cmd, chat, permSender, isGroup, isDono, isAdmin, isSuperAdmin, isBotAdmin, isVip, groupInfo, groupName, prefix, "forca", []string{"tema", tema}, "tema "+tema, body)
+						return
+					}
+				}
+			}
 			if gameCmd := map[string]string{
 				"forca": "forca", "velha": "velha", "jogo da velha": "velha",
 				"minado": "minado", "campo minado": "minado", "gartic": "gartic",

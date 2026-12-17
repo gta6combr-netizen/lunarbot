@@ -62,6 +62,32 @@ func GetCachedViewOnce(id string) *waE2E.Message {
 	return viewOnceCache[id]
 }
 
+var (
+	botBlockedMu    sync.Mutex
+	botBlockedUsers = map[string]bool{}
+)
+
+// SetBotBlocked marks or unmarks a user (by User/phone) as blocked from using the bot.
+func SetBotBlocked(user string, blocked bool) {
+	if user == "" {
+		return
+	}
+	botBlockedMu.Lock()
+	if blocked {
+		botBlockedUsers[user] = true
+	} else {
+		delete(botBlockedUsers, user)
+	}
+	botBlockedMu.Unlock()
+}
+
+// IsBotBlocked reports whether a user is blocked from using the bot.
+func IsBotBlocked(user string) bool {
+	botBlockedMu.Lock()
+	defer botBlockedMu.Unlock()
+	return botBlockedUsers[user]
+}
+
 // menuCatOrder is the display order of categories in the text menu.
 var menuCatOrder = []string{
 	"jogos", "resenha", "rpg", "midias", "downloads", "cmds-aleatorios",
@@ -478,7 +504,14 @@ func registerUtilidades(r *Registry) {
 				}
 			}
 			filtered := make([]*db.User, 0, 10)
+			botUser := ""
+			if raw := ctx.Bot.Raw(); raw != nil && raw.Store != nil && raw.Store.ID != nil {
+				botUser = raw.Store.ID.User
+			}
 			for _, u := range users {
+				if botUser != "" && strings.Split(u.JID, "@")[0] == botUser {
+					continue
+				}
 				if members[u.JID] {
 					filtered = append(filtered, u)
 					if len(filtered) == 10 {
@@ -830,12 +863,7 @@ func registerUtilidades(r *Registry) {
 				}
 			}
 			inner := unwrapViewOnce(qm)
-			fmt.Printf("[VIEWONCE DEBUG] image=%v video=%v document=%v\n",
-				inner.ImageMessage != nil, inner.VideoMessage != nil, inner.DocumentMessage != nil)
 			if inner.ImageMessage != nil {
-				fmt.Printf("[DEBUG IMG] url=%q directPath=%q mediaKeyLen=%d sha256Len=%d\n",
-					inner.ImageMessage.GetURL(), inner.ImageMessage.GetDirectPath(),
-					len(inner.ImageMessage.GetMediaKey()), len(inner.ImageMessage.GetFileSHA256()))
 				if inner.ImageMessage.GetURL() == "" && inner.ImageMessage.GetDirectPath() != "" {
 					u := "https://mmg.whatsapp.net" + inner.ImageMessage.GetDirectPath()
 					inner.ImageMessage.URL = &u
