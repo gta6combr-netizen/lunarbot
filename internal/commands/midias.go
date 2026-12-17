@@ -696,6 +696,9 @@ func registerMidias(r *Registry) {
 				}
 
 				clipSecs := 20
+				if strings.Contains(strings.ToLower(ctx.Q+" "+ctx.Body), "qualidade") {
+					clipSecs = 6
+				}
 				var webp []byte
 				fits := false
 				for _, a := range attempts {
