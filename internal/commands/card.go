@@ -939,9 +939,12 @@ func renderTextStickerFrames(rootDir, text string, bg, fg color.RGBA) ([][]byte,
 		pages = append(pages, fullLines[i:end])
 	}
 
+	framesPerLetter := 3
+	if len([]rune(text)) > 80 {
+		framesPerLetter = 1
+	}
 	const (
 		targetMaxFrames = 72
-		framesPerLetter = 3
 		pageHoldFrames  = 8
 	)
 	budgetPerPage := (targetMaxFrames - pageHoldFrames*len(pages)) / len(pages)
