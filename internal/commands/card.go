@@ -966,9 +966,6 @@ func renderTextStickerFrames(rootDir, text string, bg, fg color.RGBA) ([][]byte,
 			letterEnds = []int{totalRunes}
 		}
 		lettersPerStep := 1
-		for (len(letterEnds)+lettersPerStep-1)/lettersPerStep*framesPerLetter > budgetPerPage {
-			lettersPerStep++
-		}
 		var counts []int
 		for i := lettersPerStep - 1; i < len(letterEnds); i += lettersPerStep {
 			for k := 0; k < framesPerLetter; k++ {
