@@ -917,116 +917,103 @@ func makeStickerFace(rootDir string, size float64) font.Face {
 
 func renderTextStickerFrames(rootDir, text string, bg, fg color.RGBA) ([][]byte, error) {
 	const w, h = 512, 430
-	fontSize := 68.0
-	var f font.Face
-	var fullLines []string
-	var lineH int
-	for _, sz := range []float64{68, 54, 44, 36, 30, 24, 20, 16} {
-		if f != nil {
-			_ = f.Close()
-		}
-		f = makeStickerFace(rootDir, sz)
-		if f == nil {
-			continue
-		}
-		fontSize = sz
-		lineH = int(fontSize * 1.12)
-		fullLines = wrapText(f, text, 450)
-		if len(fullLines)*lineH <= h-32 || sz == 16 {
-			break
-		}
-	}
+	f := makeStickerFace(rootDir, 52)
 	if f == nil {
 		return nil, fmt.Errorf("font unavailable")
 	}
 	defer f.Close()
 
+	lineH := 62
+	fullLines := wrapText(f, text, 440)
 	if len(fullLines) == 0 {
 		return nil, fmt.Errorf("empty text")
 	}
-	maxLines := (h - 36) / lineH
-	if maxLines < 1 {
-		maxLines = 1
-	}
-	if len(fullLines) > maxLines {
-		fullLines = fullLines[:maxLines]
+
+	const linesPerPage = 4
+	var pages [][]string
+	for i := 0; i < len(fullLines); i += linesPerPage {
+		end := i + linesPerPage
+		if end > len(fullLines) {
+			end = len(fullLines)
+		}
+		pages = append(pages, fullLines[i:end])
 	}
 
-	totalRunes := 0
-	lineRunes := make([][]rune, len(fullLines))
-	for i, l := range fullLines {
-		r := []rune(l)
-		lineRunes[i] = r
-		totalRunes += len(r)
-	}
-	if totalRunes == 0 {
-		return nil, fmt.Errorf("empty text")
-	}
-
-	// Revela letra por letra, devagar: cada caractere visível ganha alguns
-	// frames de pausa antes do próximo aparecer. Espaços são ignorados como
-	// passo próprio (não muda nada na tela) e entram junto com a letra seguinte.
-	letterEnds := letterBoundaryCounts(lineRunes)
-	if len(letterEnds) == 0 {
-		letterEnds = []int{totalRunes}
-	}
 	const (
-		targetMaxFrames = 72 // ~7s a 10fps, dentro do limite de figurinha animada
-		framesPerLetter = 3  // 300ms por letra a 10fps: dá pra acompanhar letra a letra
-		finalHoldFrames = 8
+		targetMaxFrames = 72
+		framesPerLetter = 2
+		pageHoldFrames  = 6
 	)
-	budget := targetMaxFrames - finalHoldFrames
-	// Texto muito longo não cabe letra a letra sem estourar o limite: aí
-	// agrupa 2+ letras por passo, mantendo o ritmo lento.
-	lettersPerStep := 1
-	for (len(letterEnds)+lettersPerStep-1)/lettersPerStep*framesPerLetter > budget {
-		lettersPerStep++
+	budgetPerPage := (targetMaxFrames - pageHoldFrames*len(pages)) / len(pages)
+	if budgetPerPage < 6 {
+		budgetPerPage = 6
 	}
-
-	var counts []int
-	for i := lettersPerStep - 1; i < len(letterEnds); i += lettersPerStep {
-		for k := 0; k < framesPerLetter; k++ {
-			counts = append(counts, letterEnds[i])
-		}
-	}
-	if last := counts[len(counts)-1]; last != totalRunes {
-		for k := 0; k < framesPerLetter; k++ {
-			counts = append(counts, totalRunes)
-		}
-	}
-	for k := 0; k < finalHoldFrames; k++ {
-		counts = append(counts, totalRunes)
-	}
-
-	// lineH already computed above
-	startY := (h-(len(fullLines)-1)*lineH)/2 + 22
 
 	var frames [][]byte
-	for _, limit := range counts {
-		img := image.NewRGBA(image.Rect(0, 0, w, h))
-		fillRect(img, 0, 0, w, h, bg)
-		rem := limit
-		y := startY
-		for i, lr := range lineRunes {
-			if rem <= 0 {
-				break
-			}
-			take := len(lr)
-			if rem < take {
-				take = rem
-			}
-			rem -= take
-			partial := string(lr[:take])
-			fullW := font.MeasureString(f, fullLines[i]).Ceil()
-			x := (w - fullW) / 2
-			drawText(img, f, x, y, fg, partial)
-			y += lineH
+	for _, pageLines := range pages {
+		totalRunes := 0
+		lineRunes := make([][]rune, len(pageLines))
+		for i, l := range pageLines {
+			r := []rune(l)
+			lineRunes[i] = r
+			totalRunes += len(r)
 		}
-		pngBytes, err := encodePNG(img)
-		if err != nil {
-			return nil, err
+		if totalRunes == 0 {
+			continue
 		}
-		frames = append(frames, pngBytes)
+		letterEnds := letterBoundaryCounts(lineRunes)
+		if len(letterEnds) == 0 {
+			letterEnds = []int{totalRunes}
+		}
+		lettersPerStep := 1
+		for (len(letterEnds)+lettersPerStep-1)/lettersPerStep*framesPerLetter > budgetPerPage {
+			lettersPerStep++
+		}
+		var counts []int
+		for i := lettersPerStep - 1; i < len(letterEnds); i += lettersPerStep {
+			for k := 0; k < framesPerLetter; k++ {
+				counts = append(counts, letterEnds[i])
+			}
+		}
+		if len(counts) == 0 || counts[len(counts)-1] != totalRunes {
+			for k := 0; k < framesPerLetter; k++ {
+				counts = append(counts, totalRunes)
+			}
+		}
+		for k := 0; k < pageHoldFrames; k++ {
+			counts = append(counts, totalRunes)
+		}
+
+		startY := (h-(len(pageLines)-1)*lineH)/2 + 22
+		for _, limit := range counts {
+			img := image.NewRGBA(image.Rect(0, 0, w, h))
+			fillRect(img, 0, 0, w, h, bg)
+			rem := limit
+			y := startY
+			for i, lr := range lineRunes {
+				if rem <= 0 {
+					break
+				}
+				take := len(lr)
+				if rem < take {
+					take = rem
+				}
+				rem -= take
+				partial := string(lr[:take])
+				fullW := font.MeasureString(f, pageLines[i]).Ceil()
+				x := (w - fullW) / 2
+				drawText(img, f, x, y, fg, partial)
+				y += lineH
+			}
+			pngBytes, err := encodePNG(img)
+			if err != nil {
+				return nil, err
+			}
+			frames = append(frames, pngBytes)
+		}
+	}
+	if len(frames) == 0 {
+		return nil, fmt.Errorf("empty text")
 	}
 	return frames, nil
 }
