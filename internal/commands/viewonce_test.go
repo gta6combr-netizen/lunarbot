@@ -109,11 +109,12 @@ func TestCacheViewOnceEvictsOldestNotAll(t *testing.T) {
 func TestQuotedOrCachedViewOncePrefersCache(t *testing.T) {
 	resetViewOnceCache(t)
 	quoted := &waE2E.Message{ImageMessage: &waE2E.ImageMessage{}}
+	stanzaID := "abc"
 	ctx := &Context{
 		Message: &waE2E.Message{
 			ExtendedTextMessage: &waE2E.ExtendedTextMessage{
 				ContextInfo: &waE2E.ContextInfo{
-					StanzaID:      "abc",
+					StanzaID:      &stanzaID,
 					QuotedMessage: quoted,
 				},
 			},
