@@ -393,10 +393,13 @@ func (c *Client) handleMessage(evt *events.Message) {
 		return
 	}
 	commands.CacheViewOnce(evt.Info.ID, evt.Message)
+	// Consume the enqueue timestamp before any early return, or duplicates
+	// leak their entry in enqAt.
+	waited := c.takeQueueDelay(evt.Info.ID)
 	if c.seenMessage(evt.Info.ID) {
 		return
 	}
-	if waited := c.takeQueueDelay(evt.Info.ID); waited > 500*time.Millisecond {
+	if waited > 500*time.Millisecond {
 		logger.Yellow("[Perf] fila: %s esperou %s antes de ser processada", evt.Info.ID, waited)
 	}
 	chat := evt.Info.Chat
@@ -491,6 +494,15 @@ func (c *Client) handleMessage(evt *events.Message) {
 	}
 	if isDono {
 		isAdmin = true
+	}
+
+	// cmdEnv agrupa o contexto imutável da mensagem que executeCommand
+	// precisa, evitando repassar 11 parâmetros em cada call site.
+	env := &cmdEnv{
+		evt: evt, chat: chat, permSender: permSender,
+		isGroup: isGroup, isDono: isDono, isAdmin: isAdmin,
+		isSuperAdmin: isSuperAdmin, isBotAdmin: isBotAdmin, isVip: isVip,
+		groupInfo: groupInfo, groupName: groupName, prefix: prefix,
 	}
 
 	// AFK return check
@@ -629,7 +641,7 @@ func (c *Client) handleMessage(evt *events.Message) {
 	if !strings.HasPrefix(body, prefix) {
 		if len(body) == 1 && body >= "1" && body <= "9" && commands.HasVelhaTurn(chat.String(), permSender.String()) {
 			if cmd := c.registry.Get("velha"); cmd != nil {
-				c.executeCommand(evt, cmd, chat, permSender, isGroup, isDono, isAdmin, isSuperAdmin, isBotAdmin, isVip, groupInfo, groupName, prefix, "velha", []string{body}, body, body)
+				c.executeCommand(env, cmd, "velha", []string{body}, body, body)
 				return
 			}
 		}
@@ -644,7 +656,7 @@ func (c *Client) handleMessage(evt *events.Message) {
 				tema := strings.TrimSpace(body[idx+len("forca tema "):])
 				if tema != "" {
 					if cmd := c.registry.Get("forca"); cmd != nil {
-						c.executeCommand(evt, cmd, chat, permSender, isGroup, isDono, isAdmin, isSuperAdmin, isBotAdmin, isVip, groupInfo, groupName, prefix, "forca", []string{"tema", tema}, "tema "+tema, body)
+						c.executeCommand(env, cmd, "forca", []string{"tema", tema}, "tema "+tema, body)
 						return
 					}
 				}
@@ -657,30 +669,30 @@ func (c *Client) handleMessage(evt *events.Message) {
 				"memoria": "memoria", "slot": "slot", "dado": "dado", "moeda": "moeda",
 			}[strings.ToLower(strings.TrimSpace(body))]; gameCmd != "" {
 				if cmd := c.registry.Get(gameCmd); cmd != nil {
-					c.executeCommand(evt, cmd, chat, permSender, isGroup, isDono, isAdmin, isSuperAdmin, isBotAdmin, isVip, groupInfo, groupName, prefix, gameCmd, nil, "", body)
+					c.executeCommand(env, cmd, gameCmd, nil, "", body)
 					return
 				}
 			}
 			if containsAny(strings.ToLower(body), "terminar a partida", "encerrar a partida", "encerrar forca", "terminar forca", "parar forca", "parar a forca", "cancelar forca", "fechar forca") {
 				if cmd := c.registry.Get("forca"); cmd != nil {
-					c.executeCommand(evt, cmd, chat, permSender, isGroup, isDono, isAdmin, isSuperAdmin, isBotAdmin, isVip, groupInfo, groupName, prefix, "forca", []string{"encerrar"}, "encerrar", body)
+					c.executeCommand(env, cmd, "forca", []string{"encerrar"}, "encerrar", body)
 					return
 				}
 			}
 			if containsAny(strings.ToLower(body), "dar uma dica", "me da uma dica", "me dá uma dica", "uma dica", "manda uma dica", "quero dica", "me ajuda") {
 				if cmd := c.registry.Get("forca"); cmd != nil {
-					c.executeCommand(evt, cmd, chat, permSender, isGroup, isDono, isAdmin, isSuperAdmin, isBotAdmin, isVip, groupInfo, groupName, prefix, "forca", []string{"dica"}, "dica", body)
+					c.executeCommand(env, cmd, "forca", []string{"dica"}, "dica", body)
 					return
 				}
 			}
 			if containsAny(strings.ToLower(body), "dar a resposta", "qual a resposta", "qual é a resposta", "revelar palavra", "qual a palavra", "desisto", "fala a palavra") {
 				if cmd := c.registry.Get("forca"); cmd != nil {
-					c.executeCommand(evt, cmd, chat, permSender, isGroup, isDono, isAdmin, isSuperAdmin, isBotAdmin, isVip, groupInfo, groupName, prefix, "forca", []string{"resposta"}, "resposta", body)
+					c.executeCommand(env, cmd, "forca", []string{"resposta"}, "resposta", body)
 					return
 				}
 			}
 					if cmd := c.registry.Get("forca"); cmd != nil {
-						c.executeCommand(evt, cmd, chat, permSender, isGroup, isDono, isAdmin, isSuperAdmin, isBotAdmin, isVip, groupInfo, groupName, prefix, "forca", []string{trimmed}, trimmed, body)
+						c.executeCommand(env, cmd, "forca", []string{trimmed}, trimmed, body)
 						return
 					}
 				}
@@ -691,7 +703,7 @@ func (c *Client) handleMessage(evt *events.Message) {
 				tema := strings.TrimSpace(body[idx+len("forca tema "):])
 				if tema != "" {
 					if cmd := c.registry.Get("forca"); cmd != nil {
-						c.executeCommand(evt, cmd, chat, permSender, isGroup, isDono, isAdmin, isSuperAdmin, isBotAdmin, isVip, groupInfo, groupName, prefix, "forca", []string{"tema", tema}, "tema "+tema, body)
+						c.executeCommand(env, cmd, "forca", []string{"tema", tema}, "tema "+tema, body)
 						return
 					}
 				}
@@ -704,25 +716,25 @@ func (c *Client) handleMessage(evt *events.Message) {
 				"memoria": "memoria", "slot": "slot", "dado": "dado", "moeda": "moeda",
 			}[strings.ToLower(strings.TrimSpace(body))]; gameCmd != "" {
 				if cmd := c.registry.Get(gameCmd); cmd != nil {
-					c.executeCommand(evt, cmd, chat, permSender, isGroup, isDono, isAdmin, isSuperAdmin, isBotAdmin, isVip, groupInfo, groupName, prefix, gameCmd, nil, "", body)
+					c.executeCommand(env, cmd, gameCmd, nil, "", body)
 					return
 				}
 			}
 			if containsAny(strings.ToLower(body), "terminar a partida", "encerrar a partida", "encerrar forca", "terminar forca", "parar forca", "parar a forca", "cancelar forca", "fechar forca") {
 				if cmd := c.registry.Get("forca"); cmd != nil {
-					c.executeCommand(evt, cmd, chat, permSender, isGroup, isDono, isAdmin, isSuperAdmin, isBotAdmin, isVip, groupInfo, groupName, prefix, "forca", []string{"encerrar"}, "encerrar", body)
+					c.executeCommand(env, cmd, "forca", []string{"encerrar"}, "encerrar", body)
 					return
 				}
 			}
 			if containsAny(strings.ToLower(body), "dar uma dica", "me da uma dica", "me dá uma dica", "uma dica", "manda uma dica", "quero dica", "me ajuda") {
 				if cmd := c.registry.Get("forca"); cmd != nil {
-					c.executeCommand(evt, cmd, chat, permSender, isGroup, isDono, isAdmin, isSuperAdmin, isBotAdmin, isVip, groupInfo, groupName, prefix, "forca", []string{"dica"}, "dica", body)
+					c.executeCommand(env, cmd, "forca", []string{"dica"}, "dica", body)
 					return
 				}
 			}
 			if containsAny(strings.ToLower(body), "dar a resposta", "qual a resposta", "qual é a resposta", "revelar palavra", "qual a palavra", "desisto", "fala a palavra") {
 				if cmd := c.registry.Get("forca"); cmd != nil {
-					c.executeCommand(evt, cmd, chat, permSender, isGroup, isDono, isAdmin, isSuperAdmin, isBotAdmin, isVip, groupInfo, groupName, prefix, "forca", []string{"resposta"}, "resposta", body)
+					c.executeCommand(env, cmd, "forca", []string{"resposta"}, "resposta", body)
 					return
 				}
 			}
@@ -761,7 +773,7 @@ func (c *Client) handleMessage(evt *events.Message) {
 					tl := strings.ToLower(tema)
 					if tema != "" && tl != "coins" && tl != "moedas" && tl != "saldo" && tl != "wins" && tl != "vitorias" && tl != "level" && tl != "nivel" {
 						if cmd := c.registry.Get("rankde"); cmd != nil {
-							c.executeCommand(evt, cmd, chat, permSender, isGroup, isDono, isAdmin, isSuperAdmin, isBotAdmin, isVip, groupInfo, groupName, prefix, "rankde", strings.Fields(tema), tema, body)
+							c.executeCommand(env, cmd, "rankde", strings.Fields(tema), tema, body)
 							return
 						}
 					}
@@ -770,7 +782,7 @@ func (c *Client) handleMessage(evt *events.Message) {
 			}
 			if cmdName, args, q, ok := c.parseNaturalCommand(body); ok {
 				if cmd := c.registry.Get(cmdName); cmd != nil {
-					c.executeCommand(evt, cmd, chat, permSender, isGroup, isDono, isAdmin, isSuperAdmin, isBotAdmin, isVip, groupInfo, groupName, prefix, cmdName, args, q, body)
+					c.executeCommand(env, cmd, cmdName, args, q, body)
 					return
 				}
 			}
@@ -815,7 +827,9 @@ func (c *Client) handleMessage(evt *events.Message) {
 								return
 							}
 						}
-						c.executeCommand(evt, cmd, chat, permSender, isGroup, isDono, runAsAdmin, isSuperAdmin, isBotAdmin, isVip, groupInfo, groupName, prefix, aiCmd, aiArgs, aiQ, body)
+						adminEnv := *env
+						adminEnv.isAdmin = runAsAdmin
+						c.executeCommand(&adminEnv, cmd, aiCmd, aiArgs, aiQ, body)
 					}
 				}
 			}
@@ -853,19 +867,40 @@ func (c *Client) handleMessage(evt *events.Message) {
 		return
 	}
 
-	c.executeCommand(evt, cmd, chat, permSender, isGroup, isDono, isAdmin, isSuperAdmin, isBotAdmin, isVip, groupInfo, groupName, prefix, cmdName, args, q, body)
+	c.executeCommand(env, cmd, cmdName, args, q, body)
 }
 
-func (c *Client) executeCommand(
-	evt *events.Message,
-	cmd *commands.Command,
-	chat, permSender types.JID,
-	isGroup, isDono, isAdmin, isSuperAdmin, isBotAdmin, isVip bool,
-	groupInfo *types.GroupInfo,
-	groupName, prefix, cmdName string,
-	args []string,
-	q, body string,
-) {
+// cmdEnv carrega o contexto imutável da mensagem (remetente, chat, permissões
+// e grupo) do ponto em que handleMessage o calcula até o executeCommand.
+type cmdEnv struct {
+	evt          *events.Message
+	chat         types.JID
+	permSender   types.JID
+	isGroup      bool
+	isDono       bool
+	isAdmin      bool
+	isSuperAdmin bool
+	isBotAdmin   bool
+	isVip        bool
+	groupInfo    *types.GroupInfo
+	groupName    string
+	prefix       string
+}
+
+func (c *Client) executeCommand(env *cmdEnv, cmd *commands.Command, cmdName string, args []string, q, body string) {
+	// Aliases: o corpo abaixo permanece inalterado.
+	evt := env.evt
+	chat := env.chat
+	permSender := env.permSender
+	isGroup := env.isGroup
+	isDono := env.isDono
+	isAdmin := env.isAdmin
+	isSuperAdmin := env.isSuperAdmin
+	isBotAdmin := env.isBotAdmin
+	isVip := env.isVip
+	groupInfo := env.groupInfo
+	groupName := env.groupName
+	prefix := env.prefix
 	defer func(t0 time.Time) {
 		logger.Cyan("[Perf] comando .%s executado em %s", cmdName, time.Since(t0))
 	}(time.Now())

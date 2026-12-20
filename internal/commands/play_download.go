@@ -9,6 +9,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"nyxbot-go/internal/logger"
 )
 
 // sanitizePlayTerm keeps only characters that are safe in a yt-dlp search
@@ -60,7 +62,7 @@ func FindAudioFromYtDlp(rootDir, query string) ([]byte, error) {
 		if mp3, err := DownloadCobalt(query, true, 25*1024*1024); err == nil && len(mp3) > 1024 {
 			return mp3, nil
 		} else if err != nil {
-			fmt.Printf("[Cobalt] fallback para yt-dlp: %v\n", err)
+			logger.Yellow("[Cobalt] fallback para yt-dlp: %v", err)
 		}
 	}
 	if rapidKey := os.Getenv("RAPIDAPI_KEY"); rapidKey != "" {

@@ -1,0 +1,22 @@
+# Git — não precisa dentro do build
+.git
+.github
+.gitignore
+
+# Dados de runtime: sessão do WhatsApp e banco — nunca entram na imagem
+database/
+temp/
+*.db
+*.db-shm
+*.db-wal
+
+# Config local com API keys: só o exemplo entra no build.
+# Em produção, monte ./config sobre /app/config ou use variáveis de ambiente.
+config/config.json
+config/config.local.json
+
+# Artefatos e docs que não afetam o binário
+docs/
+*.md
+Dockerfile
+.dockerignore

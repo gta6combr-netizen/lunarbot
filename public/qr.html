@@ -163,9 +163,26 @@
   </div>
   
   <script>
+    // Token de acesso (QR_TOKEN): use /?token=SEU_TOKEN na URL.
+    const QR_TOKEN = new URLSearchParams(location.search).get('token') || '';
+    function withToken(url) {
+      return QR_TOKEN ? url + (url.includes('?') ? '&' : '?') + 'token=' + encodeURIComponent(QR_TOKEN) : url;
+    }
+
     async function loadQRCode() {
       try {
-        const response = await fetch('/api/qr-status');
+        const response = await fetch(withToken('/api/qr-status'));
+        if (response.status === 401) {
+          document.getElementById('content').innerHTML = `
+            <div class="status waiting">
+              <span class="emoji">🔒</span> Acesso negado
+            </div>
+            <p style="margin-top: 20px;">
+              Use a URL com o token: <code>/?token=SEU_TOKEN</code>
+            </p>
+          `;
+          return;
+        }
         const data = await response.json();
         
         const content = document.getElementById('content');
@@ -195,7 +212,7 @@
               <span class="emoji">📱</span> Escaneie o QR Code abaixo
             </div>
             <div class="qr-container">
-              <img src="/api/qr-image" alt="QR Code para conectar">
+              <img src="${withToken('/api/qr-image')}" alt="QR Code para conectar">
             </div>
             <div class="instructions">
               <h3>Como conectar:</h3>

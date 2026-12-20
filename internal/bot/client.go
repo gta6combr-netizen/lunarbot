@@ -274,12 +274,11 @@ func (c *Client) handleEvent(rawEvt any) {
 		c.isConnected = false
 		c.qrMu.Unlock()
 		logger.Red("❌ Sessão desconectada (LoggedOut).")
-	case *events.Message:
-		if evt != nil && evt.Message != nil {
-			fmt.Printf("[VIEWONCE DEBUG] ID=%s Type=%T\n", evt.Info.ID, evt.Message)
-			commands.CacheViewOnce(evt.Info.ID, evt.Message)
-		}
-		c.enqueueMessage(evt)
+		case *events.Message:
+			if evt != nil && evt.Message != nil {
+				commands.CacheViewOnce(evt.Info.ID, evt.Message)
+			}
+			c.enqueueMessage(evt)
 	case *events.GroupInfo:
 		go c.handleGroupInfo(evt)
 	}

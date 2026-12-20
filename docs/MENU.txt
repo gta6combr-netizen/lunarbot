@@ -1,3 +1,8 @@
+# REFERÊNCIA — não é gerado automaticamente.
+# O menu exibido pelo bot é montado em runtime por renderMenuText()
+# (internal/commands/menu.go) a partir do registry de comandos; use `.menu`
+# no WhatsApp como fonte da verdade. Este arquivo é um snapshot curado.
+
 ━━━〔 Lunar Bot 〕━━━⬣
 ┃ 👤 Usuário: {usuario}
 ┃ 📅 {data} • ⏰ {hora}

@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"crypto/subtle"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -138,7 +139,31 @@ func main() {
 	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
 		http.ServeFile(w, r, filepath.Join(rootDir, "public", "qr.html"))
 	})
-	mux.HandleFunc("/api/qr-status", func(w http.ResponseWriter, r *http.Request) {
+
+	// QR endpoints expose the pairing code — anyone with the image can take
+	// over the session. QR_TOKEN requires ?token= or X-QR-Token on both.
+	qrToken := os.Getenv("QR_TOKEN")
+	if qrToken != "" {
+		logger.Cyan("🔑 Rotas de QR protegidas com QR_TOKEN.")
+	} else {
+		logger.Yellow("⚠️ Rotas de QR SEM token — defina QR_TOKEN em produção.")
+	}
+	requireQR := func(h http.HandlerFunc) http.HandlerFunc {
+		return func(w http.ResponseWriter, r *http.Request) {
+			if qrToken != "" {
+				tok := r.URL.Query().Get("token")
+				if tok == "" {
+					tok = r.Header.Get("X-QR-Token")
+				}
+				if subtle.ConstantTimeCompare([]byte(tok), []byte(qrToken)) != 1 {
+					http.Error(w, "unauthorized", http.StatusUnauthorized)
+					return
+				}
+			}
+			h(w, r)
+		}
+	}
+	mux.HandleFunc("/api/qr-status", requireQR(func(w http.ResponseWriter, r *http.Request) {
 		conn, qr := client.QRStatus()
 		w.Header().Set("Content-Type", "application/json")
 		resp := map[string]any{"status": "waiting", "qr": nil}
@@ -149,8 +174,8 @@ func main() {
 			resp["qr"] = true
 		}
 		_ = json.NewEncoder(w).Encode(resp)
-	})
-	mux.HandleFunc("/api/qr-image", func(w http.ResponseWriter, r *http.Request) {
+	}))
+	mux.HandleFunc("/api/qr-image", requireQR(func(w http.ResponseWriter, r *http.Request) {
 		_, qr := client.QRStatus()
 		if len(qr) == 0 {
 			http.Error(w, "QR Code não disponível", http.StatusNotFound)
@@ -158,7 +183,7 @@ func main() {
 		}
 		w.Header().Set("Content-Type", "image/png")
 		_, _ = w.Write(qr)
-	})
+	}))
 
 	// Guild website bridge: warn/unwarn/list/say, behind GUILD_API_KEY.
 	guildAPI, err := guildapi.New(
