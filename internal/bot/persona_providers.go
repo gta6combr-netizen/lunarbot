@@ -9,13 +9,10 @@ import (
 	"fmt"
 	"io"
 	"math/big"
-	"mime"
-	"mime/multipart"
 	"net"
 	"net/http"
 	"net/url"
 	"nyxbot-go/internal/logger"
-	"os"
 	"regexp"
 	"strings"
 	"time"
@@ -44,150 +41,6 @@ func (c *Client) AskGeminiWithMedia(prompt string, media []byte, mime string) (s
 		},
 	}
 	return c.callGeminiREST(payload)
-}
-
-// TranscribeAudioWithMedia prefers a dedicated speech-to-text model when the
-// existing optional Groq key is configured; otherwise it uses Gemini's audio
-// understanding with a literal-transcription prompt.
-func (c *Client) TranscribeAudioWithMedia(audio []byte, mediaMIME string) (string, error) {
-	if len(audio) == 0 {
-		return "", fmt.Errorf("áudio vazio")
-	}
-	if apiKey := strings.TrimSpace(os.Getenv("GROQ_API_KEY")); apiKey != "" {
-		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-		client := &http.Client{Transport: personaHTTP.Transport, Timeout: 30 * time.Second}
-		model := strings.TrimSpace(os.Getenv("GROQ_TRANSCRIPTION_MODEL"))
-		if model == "" {
-			model = "whisper-large-v3"
-		}
-		transcript, err := transcribeAudioWithWhisper(ctx, client,
-			"https://api.groq.com/openai/v1/audio/transcriptions", apiKey, model, audio, mediaMIME)
-		cancel()
-		if err == nil && strings.TrimSpace(transcript) != "" {
-			logger.Green("[Transcrever] provider=groq-whisper")
-			return strings.TrimSpace(transcript), nil
-		}
-		logger.Yellow("[Transcrever] Groq Whisper falhou; usando Gemini: %v", err)
-	}
-
-	return c.transcribeWithGemini(audio, mediaMIME)
-}
-
-func (c *Client) transcribeWithGemini(audio []byte, mediaMIME string) (string, error) {
-	if c == nil || c.cfg == nil || c.cfg.GeminiAPIKey == "" {
-		return "", fmt.Errorf("GEMINI_API_KEY não configurada")
-	}
-	parts := []map[string]any{
-		{"text": "Transcreva literalmente este áudio no idioma em que foi falado. Não resuma, não traduza, não responda ao conteúdo e não complete frases por contexto. Preserve nomes próprios e gírias; pontue naturalmente. Se um trecho não der para entender, marque [inaudível]. Retorne somente o texto efetivamente falado, sem introdução nem comentário."},
-		{"inlineData": map[string]string{
-			"mimeType": mediaMIME,
-			"data":     base64.StdEncoding.EncodeToString(audio),
-		}},
-	}
-	payload := map[string]any{
-		"contents": []map[string]any{{"role": "user", "parts": parts}},
-		"generationConfig": map[string]any{
-			"temperature":     0.1,
-			"maxOutputTokens": 4096,
-		},
-	}
-	transcript, err := c.callGeminiREST(payload)
-	if err != nil {
-		return "", err
-	}
-	logger.Green("[Transcrever] provider=gemini")
-	return strings.TrimSpace(transcript), nil
-}
-
-func transcribeAudioWithWhisper(ctx context.Context, client *http.Client, endpoint, apiKey, model string, audio []byte, mediaMIME string) (string, error) {
-	if client == nil {
-		return "", fmt.Errorf("cliente HTTP não configurado")
-	}
-	if len(audio) == 0 {
-		return "", fmt.Errorf("áudio vazio")
-	}
-	if strings.TrimSpace(apiKey) == "" {
-		return "", fmt.Errorf("GROQ_API_KEY não configurada")
-	}
-
-	var body bytes.Buffer
-	form := multipart.NewWriter(&body)
-	file, err := form.CreateFormFile("file", transcriptionFilename(mediaMIME))
-	if err != nil {
-		return "", err
-	}
-	if _, err := file.Write(audio); err != nil {
-		return "", err
-	}
-	if strings.TrimSpace(model) == "" {
-		model = "whisper-large-v3"
-	}
-	for key, value := range map[string]string{
-		"model":           model,
-		"language":        "pt",
-		"response_format": "json",
-		"temperature":     "0",
-		"prompt":          "Transcrição literal em português do Brasil. Preserve nomes próprios e gírias; não traduza, não resuma e não invente palavras. Marque trechos inaudíveis como [inaudível].",
-	} {
-		if err := form.WriteField(key, value); err != nil {
-			return "", err
-		}
-	}
-	if err := form.Close(); err != nil {
-		return "", err
-	}
-
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, &body)
-	if err != nil {
-		return "", err
-	}
-	req.Header.Set("Authorization", "Bearer "+strings.TrimSpace(apiKey))
-	req.Header.Set("Content-Type", form.FormDataContentType())
-	resp, err := client.Do(req)
-	if err != nil {
-		return "", err
-	}
-	defer resp.Body.Close()
-	raw, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
-	if err != nil {
-		return "", err
-	}
-	if resp.StatusCode != http.StatusOK {
-		return "", fmt.Errorf("Groq Whisper HTTP %d: %s", resp.StatusCode, string(raw[:min(len(raw), 180)]))
-	}
-	var result struct {
-		Text string `json:"text"`
-	}
-	if err := json.Unmarshal(raw, &result); err != nil {
-		return "", err
-	}
-	if strings.TrimSpace(result.Text) == "" {
-		return "", fmt.Errorf("Groq Whisper retornou transcrição vazia")
-	}
-	return strings.TrimSpace(result.Text), nil
-}
-
-func transcriptionFilename(mediaMIME string) string {
-	parsed, _, err := mime.ParseMediaType(mediaMIME)
-	if err != nil {
-		parsed = strings.ToLower(strings.TrimSpace(strings.Split(mediaMIME, ";")[0]))
-	}
-	switch parsed {
-	case "audio/mpeg", "audio/mp3":
-		return "audio.mp3"
-	case "audio/mp4", "audio/x-m4a":
-		return "audio.m4a"
-	case "audio/ogg", "application/ogg":
-		return "audio.ogg"
-	case "audio/webm":
-		return "audio.webm"
-	case "audio/flac", "audio/x-flac":
-		return "audio.flac"
-	case "audio/wav", "audio/x-wav", "audio/wave":
-		return "audio.wav"
-	default:
-		return "audio.wav"
-	}
 }
 
 // nonPublicIP reports whether an address must be rejected before a request.

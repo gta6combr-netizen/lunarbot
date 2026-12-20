@@ -1,12 +1,8 @@
 package bot
 
 import (
-	"context"
 	"fmt"
-	"io"
 	"net"
-	"net/http"
-	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
@@ -490,68 +486,6 @@ func TestFallbackNeverAttacksFriendlyMessages(t *testing.T) {
 	got := lunarFallbackReply("Vitor", "vai se fuder seu otário", false, "LCSX", false)
 	if !strings.Contains(got, "baixa a bola") && !strings.Contains(got, "de boa") && !strings.Contains(got, "briga") {
 		t.Fatalf("aggressive input should get a firm reply, got %q", got)
-	}
-}
-
-func TestGroqWhisperTranscriptionRequest(t *testing.T) {
-	const audioText = "fake-normalized-wav-data"
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Method != http.MethodPost {
-			t.Errorf("method = %q, want POST", r.Method)
-		}
-		if got := r.Header.Get("Authorization"); got != "Bearer test-key" {
-			t.Errorf("authorization = %q, want bearer test-key", got)
-		}
-		if err := r.ParseMultipartForm(1 << 20); err != nil {
-			t.Errorf("parse multipart form: %v", err)
-			http.Error(w, "bad multipart", http.StatusBadRequest)
-			return
-		}
-		for field, want := range map[string]string{
-			"model": "whisper-large-v3", "language": "pt", "response_format": "json", "temperature": "0",
-		} {
-			if got := r.FormValue(field); got != want {
-				t.Errorf("form field %s = %q, want %q", field, got, want)
-			}
-		}
-		file, header, err := r.FormFile("file")
-		if err != nil {
-			t.Errorf("audio file missing: %v", err)
-			http.Error(w, "missing file", http.StatusBadRequest)
-			return
-		}
-		defer file.Close()
-		if header.Filename != "audio.wav" {
-			t.Errorf("audio filename = %q, want audio.wav", header.Filename)
-		}
-		data, err := io.ReadAll(file)
-		if err != nil || string(data) != audioText {
-			t.Errorf("uploaded audio = %q, err=%v", data, err)
-		}
-		w.Header().Set("Content-Type", "application/json")
-		_, _ = io.WriteString(w, `{"text":"oi, teste de transcrição"}`)
-	}))
-	defer server.Close()
-
-	got, err := transcribeAudioWithWhisper(context.Background(), server.Client(), server.URL, "test-key", "whisper-large-v3", []byte(audioText), "audio/wav")
-	if err != nil {
-		t.Fatalf("transcribeAudioWithWhisper returned error: %v", err)
-	}
-	if got != "oi, teste de transcrição" {
-		t.Fatalf("transcription = %q", got)
-	}
-}
-
-func TestTranscriptionFilenameFromMIME(t *testing.T) {
-	for input, want := range map[string]string{
-		"audio/ogg; codecs=opus": "audio.ogg",
-		"audio/mpeg":             "audio.mp3",
-		"audio/mp4":              "audio.m4a",
-		"audio/wav":              "audio.wav",
-	} {
-		if got := transcriptionFilename(input); got != want {
-			t.Errorf("transcriptionFilename(%q) = %q, want %q", input, got, want)
-		}
 	}
 }
 

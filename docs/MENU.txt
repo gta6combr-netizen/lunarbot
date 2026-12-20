@@ -214,7 +214,6 @@
 ┣⟫ 📺 Série → .serie
 ┣⟫ 🐉 Pokémon → .pokemon
 ┣⟫ 🎵 Que música? → .quemusica
-┣⟫ 🎤 Transcrever áudio → .transcrever
 ┣⟫ 🌍 Traduzir → .traduzir
 ┣⟫ 📝 Resumir conversa → .resumir
 ┣⟫ 💡 Fato curioso → .fato
