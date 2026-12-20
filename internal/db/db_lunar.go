@@ -1,6 +1,7 @@
 package db
 
 import (
+	"fmt"
 	"strings"
 	"time"
 )
@@ -93,6 +94,46 @@ func (d *DB) ClearLunarHistory(chatID string) error {
 	defer d.mu.Unlock()
 	_, err := d.exec(`DELETE FROM lunar_history WHERE chat_id = ?`, chatID)
 	return err
+}
+
+// ClearLunarContext resets only this chat's conversation history and shared
+// memories. User-scoped memories and unrelated group data remain untouched.
+func (d *DB) ClearLunarContext(chatID string) (historyDeleted, memoriesDeleted int64, err error) {
+	chatID = strings.TrimSpace(chatID)
+	if chatID == "" {
+		return 0, 0, fmt.Errorf("chat ID is required")
+	}
+
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	tx, err := d.sql.Begin()
+	if err != nil {
+		return 0, 0, err
+	}
+	defer tx.Rollback()
+
+	historyResult, err := tx.Exec(d.rebind(`DELETE FROM lunar_history WHERE chat_id = ?`), chatID)
+	if err != nil {
+		return 0, 0, err
+	}
+	historyDeleted, err = historyResult.RowsAffected()
+	if err != nil {
+		return 0, 0, err
+	}
+
+	memoryResult, err := tx.Exec(d.rebind(`DELETE FROM lunar_memories WHERE scope_id = ?`), "chat:"+chatID)
+	if err != nil {
+		return 0, 0, err
+	}
+	memoriesDeleted, err = memoryResult.RowsAffected()
+	if err != nil {
+		return 0, 0, err
+	}
+
+	if err := tx.Commit(); err != nil {
+		return 0, 0, err
+	}
+	return historyDeleted, memoriesDeleted, nil
 }
 
 func (d *DB) AddLunarMemory(scopeID, fact string) error {

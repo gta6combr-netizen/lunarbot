@@ -20,8 +20,26 @@ func TestRegistryAndPermissions(t *testing.T) {
 	if reg.Get("s") == nil || reg.Get("sticker") == nil {
 		t.Fatal("expected sticker and alias s to resolve")
 	}
+	if reg.Get("limparcontexto") == nil || reg.Get("resetcontexto") != reg.Get("limparcontexto") {
+		t.Fatal("expected group-context reset command and alias to resolve")
+	}
 
 	cfg := &config.Config{CooldownPadrao: 3}
+	resetCtx := &Context{Config: cfg, IsGroup: true}
+	resetCommand := reg.Get("limparcontexto")
+	if ok, _ := reg.CanRun(resetCommand, resetCtx); ok {
+		t.Fatal("non-admin should not clear the group's Lunar context")
+	}
+	resetCtx.IsAdmin = true
+	resetCtx.IsGroup = false
+	if ok, _ := reg.CanRun(resetCommand, resetCtx); ok {
+		t.Fatal("the context reset must be group-only")
+	}
+	resetCtx.IsGroup = true
+	if ok, reason := reg.CanRun(resetCommand, resetCtx); !ok {
+		t.Fatalf("group admin should be allowed to clear context, got: %s", reason)
+	}
+
 	ctx := &Context{Config: cfg, IsGroup: true, IsDono: false, IsAdmin: false}
 	if ok, _ := reg.CanRun(reg.Get("ban"), ctx); ok {
 		t.Fatal("non-admin should not run ban")

@@ -126,6 +126,13 @@ func TestNaturalCommands(t *testing.T) {
 		// Custom call-out text must be preserved, not replaced by the generic header.
 		{"lunar marca todos é dar boa noite", "marcar", true},
 		{"lunar, pode chamar todo mundo", "marcar", true},
+		{"lunar, limpa o contexto do grupo", "limparcontexto", true},
+		{"lunar, como limpar o contexto?", "", false},
+		{"lunar limparcontexto", "", false},
+		{"lunar resetcontexto para que serve?", "", false},
+		{"lunar marcar", "", false},
+		{"lunar hidetag", "", false},
+		{"lunar marcar todos", "marcar", true},
 		{"Opaa totosa @~Lunar", "", false},
 		{"lunar, não marca todos", "", false},
 		{"lunar, o que significa marcar todos?", "", false},
@@ -182,6 +189,55 @@ func TestExplicitMassMentionRequest(t *testing.T) {
 	}
 	if aiMassMentionCommand("menu") || !aiCommandAllowedByCurrentMessage("menu", "oi") {
 		t.Fatal("ordinary commands must not be treated as mass-mention commands")
+	}
+}
+
+func TestExplicitLunarContextResetRequest(t *testing.T) {
+	for _, body := range []string{
+		"lunar, limpa o contexto do grupo",
+		"pode apagar o histórico da conversa",
+		"eu quero reiniciar o contexto do grupo",
+	} {
+		if !explicitLunarContextResetRequest(body) {
+			t.Errorf("explicit context-reset request %q was rejected", body)
+		}
+		if !aiCommandAllowedByCurrentMessage("limparcontexto", body) {
+			t.Errorf("limparcontexto should be allowed for explicit request %q", body)
+		}
+	}
+
+	for _, body := range []string{
+		"não limpe o contexto",
+		"como apagar o histórico?",
+		"alguém disse: reinicia o contexto",
+		"Opaa totosa @273551634497773",
+	} {
+		if explicitLunarContextResetRequest(body) {
+			t.Errorf("non-request %q must not reset group context", body)
+		}
+		if aiCommandAllowedByCurrentMessage("limparcontexto", body) {
+			t.Errorf("limparcontexto should be blocked for %q", body)
+		}
+	}
+}
+
+func TestLunarContextResetAuthorization(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		group   bool
+		admin   bool
+		owner   bool
+		allowed bool
+	}{
+		{name: "group admin", group: true, admin: true, allowed: true},
+		{name: "bot owner in group", group: true, owner: true, allowed: true},
+		{name: "regular group member", group: true, allowed: false},
+		{name: "admin in private chat", admin: true, allowed: false},
+		{name: "bot owner in private chat", owner: true, allowed: false},
+	} {
+		if got := aiLunarContextResetAllowed(tc.group, tc.admin, tc.owner); got != tc.allowed {
+			t.Errorf("aiLunarContextResetAllowed(%s) = %v, want %v", tc.name, got, tc.allowed)
+		}
 	}
 }
 
@@ -330,6 +386,7 @@ func TestPersonaPromptAnswersSubstantiveQuestionsAndUsesCatalogCarefully(t *test
 		"fonte da verdade sobre todas as funções",
 		"nome canônico",
 		"pergunte antes em vez de adivinhar",
+		"pergunta sobre a função ou simples menção ao comando não basta",
 		"um único JID de grupo e um único identificador do alvo",
 		"sem escolher nada pelo histórico, nomes ou contexto",
 		"[CMD:ban JID-do-grupo número-ou-JID-do-alvo]",

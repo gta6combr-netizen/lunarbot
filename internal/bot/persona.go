@@ -194,6 +194,8 @@ var (
 	aiMassMentionVerbRE        = regexp.MustCompile(`(?i)\b(?:marcar|marca|marque|chamar|chama|chame|mencionar|menciona|mencione|taguear|tagueia)\b`)
 	aiMassMentionTargetRE      = regexp.MustCompile(`(?i)\b(?:todos\b|todo\s+(?:mundo|o\s+mundo|o\s+grupo|grupo\s+todo)|a\s+galera|geral|o\s+grupo|grupo\s+inteiro|os\s+membros|membros\s+do\s+grupo|everyone|all)\b`)
 	aiMassMentionNegationRE    = regexp.MustCompile(`(?i)\b(?:nao|nunca|nem|sem)\b|\b(?:pare|para|deixa)\s+de\b`)
+	aiContextResetVerbRE       = regexp.MustCompile(`(?i)\b(?:limpar|limpa|limpe|apagar|apaga|apague|resetar|reseta|resete|reiniciar|reinicia|reinicie|zerar|zera|esquecer|esquece|esqueca)\b`)
+	aiContextResetTargetRE     = regexp.MustCompile(`(?i)\b(?:contexto|historico|memoria|conversa)\b`)
 	aiCmdTagRE                 = regexp.MustCompile(`\[CMD:([a-zA-Z0-9_.-]+)(?:\s+([^\]]+))?\]`)
 	aiMemTagRE                 = regexp.MustCompile(`\[MEM:([^\]]+)\]`)
 	aiChatMemTagRE             = regexp.MustCompile(`\[MEMCHAT:([^\]]+)\]`)
@@ -207,10 +209,7 @@ func redactWhatsAppMentionIDs(text string) string {
 	return atMentionRE.ReplaceAllString(text, "contato mencionado")
 }
 
-// explicitMassMentionRequest fails closed unless the current message itself
-// contains a clear, positive request to mention the whole group. A bare @mention
-// (including one that addresses Lunar) is never authorization to ping everyone.
-func explicitMassMentionRequest(body string) bool {
+func normalizedLunarActionText(body string) string {
 	cleaned := strings.ToLower(body)
 	cleaned = lunarMentionRE.ReplaceAllString(cleaned, " ")
 	cleaned = atMentionRE.ReplaceAllString(cleaned, " ")
@@ -221,7 +220,30 @@ func explicitMassMentionRequest(body string) bool {
 		}
 		return ' '
 	}, cleaned)
-	cleaned = strings.Join(strings.Fields(cleaned), " ")
+	return strings.Join(strings.Fields(cleaned), " ")
+}
+
+func allowedAIActionPrefix(cleaned string, verbStart int) bool {
+	allowedPrefix := map[string]struct{}{
+		"a": {}, "agora": {}, "ai": {}, "bora": {}, "eu": {}, "faca": {},
+		"favor": {}, "faz": {}, "fazer": {}, "lunar": {}, "manda": {},
+		"mande": {}, "me": {}, "pode": {}, "poder": {}, "poderia": {},
+		"please": {}, "por": {}, "preciso": {}, "queria": {}, "quero": {},
+		"tag": {}, "vai": {}, "vc": {}, "voce": {}, "pfv": {},
+	}
+	for _, token := range strings.Fields(cleaned[:verbStart]) {
+		if _, ok := allowedPrefix[token]; !ok {
+			return false
+		}
+	}
+	return true
+}
+
+// explicitMassMentionRequest fails closed unless the current message itself
+// contains a clear, positive request to mention the whole group. A bare @mention
+// (including one that addresses Lunar) is never authorization to ping everyone.
+func explicitMassMentionRequest(body string) bool {
+	cleaned := normalizedLunarActionText(body)
 	if cleaned == "" || aiMassMentionNegationRE.MatchString(cleaned) {
 		return false
 	}
@@ -234,19 +256,22 @@ func explicitMassMentionRequest(body string) bool {
 
 	// Only allow an imperative/request-style prefix. This rejects descriptions
 	// like "ela marca todos" and questions such as "o que é marcar todos?".
-	allowedPrefix := map[string]struct{}{
-		"a": {}, "agora": {}, "ai": {}, "bora": {}, "eu": {}, "faca": {},
-		"favor": {}, "faz": {}, "fazer": {}, "lunar": {}, "manda": {},
-		"mande": {}, "me": {}, "pode": {}, "poder": {}, "poderia": {},
-		"please": {}, "por": {}, "preciso": {}, "queria": {}, "quero": {},
-		"tag": {}, "vai": {}, "vc": {}, "voce": {}, "pfv": {},
+	return allowedAIActionPrefix(cleaned, verb[0])
+}
+
+// explicitLunarContextResetRequest only accepts a direct positive request to
+// clear the current conversation context, never a question or a quoted command.
+func explicitLunarContextResetRequest(body string) bool {
+	cleaned := normalizedLunarActionText(body)
+	if cleaned == "" || aiMassMentionNegationRE.MatchString(cleaned) {
+		return false
 	}
-	for _, token := range strings.Fields(cleaned[:verb[0]]) {
-		if _, ok := allowedPrefix[token]; !ok {
-			return false
-		}
+	verb := aiContextResetVerbRE.FindStringIndex(cleaned)
+	target := aiContextResetTargetRE.FindStringIndex(cleaned)
+	if verb == nil || target == nil || target[0] < verb[1] || target[0]-verb[1] > 48 {
+		return false
 	}
-	return true
+	return allowedAIActionPrefix(cleaned, verb[0])
 }
 
 func aiMassMentionCommand(cmdName string) bool {
@@ -259,10 +284,29 @@ func aiMassMentionCommand(cmdName string) bool {
 }
 
 func aiCommandAllowedByCurrentMessage(cmdName, body string) bool {
-	if aiMassMentionCommand(cmdName) {
-		return explicitMassMentionRequest(body)
+	switch strings.ToLower(strings.TrimSpace(cmdName)) {
+	case "limparcontexto":
+		return explicitLunarContextResetRequest(body)
+	default:
+		if aiMassMentionCommand(cmdName) {
+			return explicitMassMentionRequest(body)
+		}
+		return true
 	}
-	return true
+}
+
+func aiCommandRejectionReply(cmdName string) string {
+	if aiMassMentionCommand(cmdName) {
+		return "não marquei ninguém. se quiser uma chamada geral, peça diretamente para eu marcar todo mundo"
+	}
+	if strings.EqualFold(strings.TrimSpace(cmdName), "limparcontexto") {
+		return "não limpei o contexto: só apago o histórico e as lembranças compartilhadas deste grupo quando um admin pede isso claramente"
+	}
+	return "não executei essa ação porque não entendi um pedido explícito"
+}
+
+func aiLunarContextResetAllowed(isGroup, isAdmin, isDono bool) bool {
+	return isGroup && (isAdmin || isDono)
 }
 
 // parseNaturalCommand extracts a bot command from natural language when Lunar is addressed without a prefix.
@@ -338,8 +382,17 @@ func (c *Client) parseNaturalCommand(body string) (cmdName string, args []string
 		if c.registry != nil && c.registry.Get(first) != nil && first != "." {
 			// Avoid hijacking casual chat like "lunar oi" or "lunar tudo bem"
 			if first != "oi" && first != "ola" && first != "olá" {
-				rest := rawFields[1:]
-				return first, rest, strings.Join(rest, " "), true
+				canonical := c.registry.Get(first).Name
+				// A bare mention of a mass-action or context-reset command is not
+				// authorization to execute it; require the same explicit intent
+				// as the AI-tag path below.
+				requiresExplicitIntent := aiMassMentionCommand(canonical) || canonical == "limparcontexto"
+				if !requiresExplicitIntent || aiCommandAllowedByCurrentMessage(canonical, body) {
+					rest := rawFields[1:]
+					return first, rest, strings.Join(rest, " "), true
+				}
+				// Keep parsing natural-language intents below, but do not execute
+				// an action merely because its command name was mentioned.
 			}
 		}
 	}
@@ -374,6 +427,8 @@ func (c *Client) parseNaturalCommand(body string) (cmdName string, args []string
 		return "promover", rawFields[1:], strings.Join(rawFields[1:], " "), true
 	case strings.HasPrefix(lower, "rebaixa "):
 		return "rebaixar", rawFields[1:], strings.Join(rawFields[1:], " "), true
+	case explicitLunarContextResetRequest(body):
+		return "limparcontexto", nil, "", true
 	case explicitMassMentionRequest(body):
 		// Keep whatever follows the trigger ("marca todos é dar boa noite" ->
 		// "é dar boa noite") so the call-out uses the sender's own text.
@@ -645,9 +700,22 @@ func (c *Client) replyAsLunar(evt *events.Message, senderName, body string, isDo
 			// selected a valid alias by mistake.
 			aiCmd = c.registry.Get(aiCmd).Name
 			if !aiCommandAllowedByCurrentMessage(aiCmd, rawBody) {
-				logger.Yellow("[Lunar CMD] %s descartado: a mensagem atual não pediu para marcar o grupo", aiCmd)
+				logger.Yellow("[Lunar CMD] %s descartado: falta pedido explícito na mensagem atual", aiCmd)
+				rejectedCommand := aiCmd
 				aiCmd, aiArgs, aiQ = "", nil, ""
-				reply = "não marquei ninguém. se quiser uma chamada geral, peça diretamente para eu marcar todo mundo"
+				reply = aiCommandRejectionReply(rejectedCommand)
+			} else if aiCmd == "limparcontexto" {
+				if !aiLunarContextResetAllowed(isGroup, isAdmin, isDono) {
+					logger.Yellow("[Lunar CMD] limparcontexto descartado: exige admin em grupo")
+					aiCmd, aiArgs, aiQ = "", nil, ""
+					if isGroup {
+						reply = "não limpei nada: só administradores podem reiniciar o contexto deste grupo"
+					} else {
+						reply = "esse comando só pode ser usado dentro do grupo"
+					}
+				} else {
+					reply = "vou reiniciar o histórico e as lembranças compartilhadas deste grupo agora"
+				}
 			} else if aiCmd == "ban" {
 				if aiBanAllowed(isDono, isGroup) {
 					reply = "Vou conferir se o grupo, o alvo e as permissões estão certos antes de agir."
@@ -1005,7 +1073,7 @@ func buildLunarSystemPrompt(ownerName string, isDono bool, userFacts, chatFacts 
 		"Reaja ao papo como um amigo no grupo: direta, espontânea, sem soar ensaiada nem formal. "
 	commandRules := ""
 	if cmdCatalog != "" {
-		commandRules = "CATÁLOGO DE COMANDOS: esse catálogo é a fonte da verdade sobre todas as funções, nomes, aliases, usos e permissões. Use o nome canônico após o ponto dentro de [CMD:nome argumentos]; nunca invente comando ou efeito. Só inclua uma tag [CMD:...] quando a pessoa pedir claramente para EXECUTAR uma ação, não quando só citar ou perguntar sobre ela. Se faltar alvo ou parâmetro, pergunte antes em vez de adivinhar. Para explicar uma função sem executá-la, use a descrição e a sintaxe do catálogo, sem tag. O perfil do falante no início do catálogo informa se está em grupo/privado, se é admin/dono/premium e se o bot é admin; use isso para não sugerir ações impossíveis. Respeite as restrições de acesso e nunca diga que concluiu uma ação que não foi executada. Banir/expulsar nunca é automático em grupos nem para não-donos. No PV, somente o dono pode pedir essa ação; só use [CMD:ban JID-do-grupo número-ou-JID-do-alvo] se a mensagem atual trouxer literalmente um único JID de grupo e um único identificador do alvo, sem escolher nada pelo histórico, nomes ou contexto. Se faltar ou houver mais de um identificador, não use tag: oriente consultar .listgrupos e peça os dados exatos. Não use [CMD:kick]. "
+		commandRules = "CATÁLOGO DE COMANDOS: esse catálogo é a fonte da verdade sobre todas as funções, nomes, aliases, usos e permissões. Use o nome canônico após o ponto dentro de [CMD:nome argumentos]; nunca invente comando ou efeito. Só inclua uma tag [CMD:...] quando a pessoa pedir claramente para EXECUTAR uma ação, não quando só citar ou perguntar sobre ela. Se faltar alvo ou parâmetro, pergunte antes em vez de adivinhar. Para explicar uma função sem executá-la, use a descrição e a sintaxe do catálogo, sem tag. O perfil do falante no início do catálogo informa se está em grupo/privado, se é admin/dono/premium e se o bot é admin; use isso para não sugerir ações impossíveis. Respeite as restrições de acesso e nunca diga que concluiu uma ação que não foi executada. Banir/expulsar nunca é automático em grupos nem para não-donos. No PV, somente o dono pode pedir essa ação; só use [CMD:ban JID-do-grupo número-ou-JID-do-alvo] se a mensagem atual trouxer literalmente um único JID de grupo e um único identificador do alvo, sem escolher nada pelo histórico, nomes ou contexto. Se faltar ou houver mais de um identificador, não use tag: oriente consultar .listgrupos e peça os dados exatos. Não use [CMD:kick]. Para `[CMD:limparcontexto]`, só use quando a mensagem pedir claramente que você apague ou reinicie o contexto deste grupo; uma pergunta sobre a função ou simples menção ao comando não basta. "
 	}
 	return "Você é a Lunar, uma garota brasileira real conversando no WhatsApp. " +
 		"Escreva como alguém real no zap. Em papo casual, prefira 1 ou 2 frases completas; em perguntas, explicações ou pedidos de ajuda, responda de forma direta e completa, com o tamanho necessário. Use uma lista curta ou passos quando isso ajudar; não transforme uma conversa simples em manual. Nunca deixe uma frase pela metade. Use risada (kkk/kkkk/mds) no máximo uma vez e só quando a piada realmente merecer — NUNCA termine toda mensagem com 'kkkk'. Gírias leves apenas quando combinar. " +

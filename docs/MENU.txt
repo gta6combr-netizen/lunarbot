@@ -273,6 +273,7 @@
 ┣⟫ 📌 Marcar todos → .marcar
 ┣⟫ 🤫 Hidetag → .hidetag
 ┣⟫ 🧹 Limpar chat → .limpar
+┣⟫ 🧠 Reiniciar contexto da Lunar → .limparcontexto (admin)
 ┣⟫ 🔗 Link do grupo → .link
 ┣⟫ ♻️ Revogar link → .revogar
 ┣⟫ 👑 Promover → .promover

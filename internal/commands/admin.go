@@ -562,6 +562,22 @@ func registerAdmin(r *Registry) {
 	})
 
 	r.Register(&Command{
+		Name: "limparcontexto", Aliases: []string{"resetcontexto"}, Category: "admin",
+		Admin: true, OnlyGroup: true, NoCooldown: true,
+		Description: "Reinicia o contexto da Lunar neste grupo (histórico e memórias compartilhadas)",
+		Execute: func(ctx *Context) error {
+			if ctx.DB == nil {
+				return ctx.Reply("❌ Não consegui acessar o contexto salvo deste grupo.")
+			}
+			historyDeleted, memoriesDeleted, err := ctx.DB.ClearLunarContext(ctx.From.String())
+			if err != nil {
+				return ctx.Reply("❌ Não consegui reiniciar o contexto da Lunar: " + err.Error())
+			}
+			return ctx.Reply(fmt.Sprintf("🧹 Contexto da Lunar reiniciado neste grupo: apaguei %d mensagens do histórico e %d lembranças compartilhadas. Lembranças pessoais, configurações e outros dados do grupo foram mantidos.", historyDeleted, memoriesDeleted))
+		},
+	})
+
+	r.Register(&Command{
 		Name: "listadmin", Category: "admin", OnlyGroup: true,
 		Description: "Lista os administradores do grupo",
 		Execute: func(ctx *Context) error {
