@@ -10,9 +10,9 @@ jobs:
     name: gofmt / vet / test
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
-      - uses: actions/setup-go@v5
+      - uses: actions/setup-go@v7
         with:
           go-version-file: go.mod
 
@@ -21,7 +21,8 @@ jobs:
         run: |
           out="$(gofmt -l .)"
           if [ -n "$out" ]; then
-            echo "::warning::Arquivos fora do padrão gofmt:"
+            list="$(echo "$out" | tr '\n' ' ')"
+            echo "::warning::Arquivos fora do padrão gofmt: $list"
             echo "$out"
           fi
 
@@ -35,7 +36,7 @@ jobs:
     name: docker build
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Build image
         run: docker build -t lunarbot-ci .
