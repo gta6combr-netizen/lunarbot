@@ -59,6 +59,12 @@ func mediaGuard(m *waE2E.Message) (feature, label string) {
 	return "", ""
 }
 
+// aiBanAllowed keeps the AI action path owner-only and private-only. The
+// command handler still validates that both destination and target are explicit.
+func aiBanAllowed(isDono, isGroup bool) bool {
+	return isDono && !isGroup
+}
+
 // aiDownloadCmds are the commands that dump a file into the chat. When the
 // persona asks for one of them without anyone requesting a download, the group
 // eats an extra card plus audio for free — that is how Lunar answered a shared
@@ -803,7 +809,13 @@ func (c *Client) handleMessage(evt *events.Message) {
 			if aiCmd, aiArgs, aiQ := c.replyAsLunar(evt, evt.Info.PushName, body, isDono, isAdmin, isVip, isBotAdmin, isGroup); aiCmd != "" {
 				if cmd := c.registry.Get(aiCmd); cmd != nil {
 					if cmd.Name == "ban" || cmd.Name == "kick" {
-						logger.Yellow("[Lunar CMD] %s bloqueado pela política da IA (sem ban automático)", cmd.Name)
+						if aiBanAllowed(isDono, isGroup) {
+							// Owner-only private bans are still validated against explicit
+							// group and target identifiers by the command itself.
+							c.executeCommand(env, cmd, aiCmd, aiArgs, aiQ, body)
+						} else {
+							logger.Yellow("[Lunar CMD] %s bloqueado: ban automático só é permitido ao dono no privado", cmd.Name)
+						}
 					} else if (cmd.Name == "play" || cmd.Name == "ytmp3" || cmd.Name == "musica" || cmd.Name == "ytmp4") &&
 						!containsAny(strings.ToLower(body), "play", "baixa", "música", "musica", "toca", "som", "audio", "áudio", "video", "vídeo", "mp3", "mp4", "youtube", "http") {
 						logger.Yellow("[Lunar CMD] %s ignorado: usuário não pediu para baixar", cmd.Name)

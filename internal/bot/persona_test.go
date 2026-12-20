@@ -79,6 +79,27 @@ func TestCheckFloodWindowExpiry(t *testing.T) {
 	}
 }
 
+func TestAIBanIsOwnerPrivateOnly(t *testing.T) {
+	cases := []struct {
+		name    string
+		isDono  bool
+		isGroup bool
+		want    bool
+	}{
+		{name: "owner private", isDono: true, want: true},
+		{name: "owner group", isDono: true, isGroup: true, want: false},
+		{name: "non-owner private", isDono: false, want: false},
+		{name: "non-owner group admin", isDono: false, isGroup: true, want: false},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := aiBanAllowed(tc.isDono, tc.isGroup); got != tc.want {
+				t.Fatalf("aiBanAllowed(%t, %t) = %t, want %t", tc.isDono, tc.isGroup, got, tc.want)
+			}
+		})
+	}
+}
+
 func TestNaturalCommands(t *testing.T) {
 	reg := commands.NewRegistry()
 	commands.RegisterAll(reg)
@@ -233,6 +254,11 @@ func TestPersonaPromptAnswersSubstantiveQuestionsAndUsesCatalogCarefully(t *test
 		"fonte da verdade sobre todas as funções",
 		"nome canônico",
 		"pergunte antes em vez de adivinhar",
+		"um único JID de grupo e um único identificador do alvo",
+		"sem escolher nada pelo histórico, nomes ou contexto",
+		"[CMD:ban JID-do-grupo número-ou-JID-do-alvo]",
+		"Banir/expulsar nunca é automático em grupos nem para não-donos",
+		"No PV, somente o dono pode pedir essa ação",
 	} {
 		if !strings.Contains(prompt, phrase) {
 			t.Errorf("persona prompt missing useful-answer/command rule %q", phrase)

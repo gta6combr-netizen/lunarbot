@@ -31,4 +31,17 @@ func TestRegistryAndPermissions(t *testing.T) {
 	if ok, reason := reg.CanRun(reg.Get("ban"), ctx); !ok {
 		t.Fatalf("admin should run ban, got: %s", reason)
 	}
+
+	ban := reg.Get("ban")
+	if ban.OnlyGroup || ban.NeedBotAdmin {
+		t.Fatal("ban must perform its group/private checks in the handler so it can retain group use and support the owner's explicit private route")
+	}
+	privateOwner := &Context{Config: cfg, IsDono: true}
+	if ok, reason := reg.CanRun(ban, privateOwner); !ok {
+		t.Fatalf("bot owner should be allowed to reach the private-ban validation, got: %s", reason)
+	}
+	privateNonOwner := &Context{Config: cfg}
+	if ok, _ := reg.CanRun(ban, privateNonOwner); ok {
+		t.Fatal("a non-owner must not reach the private-ban action")
+	}
 }

@@ -128,9 +128,22 @@ func registerAdmin(r *Registry) {
 
 	r.Register(&Command{
 		Name: "ban", Aliases: []string{"kick", "expulsar"}, Category: "admin",
-		Admin: true, NeedBotAdmin: true, OnlyGroup: true,
-		Description: "Remove um membro do grupo",
+		Admin: true,
+		Description: "Remove um membro do grupo (o bot precisa ser admin); no PV, só o dono usa .ban <JID-do-grupo> <número-ou-JID-exato-do-alvo> e o bot também precisa ser admin no destino",
+		Usage:       ".ban <menção|número> (no grupo) | .ban <JID-do-grupo> <número-ou-JID-do-alvo> (no PV do dono)",
 		Execute: func(ctx *Context) error {
+			if !ctx.IsGroup {
+				if !ctx.IsDono {
+					return ctx.Reply("🔒 Apenas o dono do bot pode solicitar uma expulsão pelo privado.")
+				}
+				return executeOwnerPrivateBan(ctx)
+			}
+
+			// Preserve the existing group command: an admin (or the bot owner)
+			// may request it, but the bot itself must be an admin in this group.
+			if !ctx.IsBotAdmin {
+				return ctx.Reply("🤖 Preciso ser admin do grupo para remover alguém.")
+			}
 			target := resolveTarget(ctx)
 			if target.IsEmpty() {
 				return ctx.Reply("❗ Marque, responda ou informe o número de quem deseja remover.")

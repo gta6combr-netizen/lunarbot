@@ -552,6 +552,13 @@ func (c *Client) replyAsLunar(evt *events.Message, senderName, body string, isDo
 			// Always dispatch the canonical registry name, even if the model
 			// selected a valid alias by mistake.
 			aiCmd = c.registry.Get(aiCmd).Name
+			if aiCmd == "ban" {
+				if aiBanAllowed(isDono, isGroup) {
+					reply = "Vou conferir se o grupo, o alvo e as permissões estão certos antes de agir."
+				} else {
+					reply = "Não executei a expulsão: essa ação só pode ser pedida pelo dono no privado, com o grupo e o alvo explícitos."
+				}
+			}
 		}
 	}
 
@@ -902,7 +909,7 @@ func buildLunarSystemPrompt(ownerName string, isDono bool, userFacts, chatFacts 
 		"Reaja ao papo como um amigo no grupo: direta, espontânea, sem soar ensaiada nem formal. "
 	commandRules := ""
 	if cmdCatalog != "" {
-		commandRules = "CATÁLOGO DE COMANDOS: esse catálogo é a fonte da verdade sobre todas as funções, nomes, aliases, usos e permissões. Use o nome canônico após o ponto dentro de [CMD:nome argumentos]; nunca invente comando ou efeito. Só inclua uma tag [CMD:...] quando a pessoa pedir claramente para EXECUTAR uma ação, não quando só citar ou perguntar sobre ela. Se faltar alvo ou parâmetro, pergunte antes em vez de adivinhar. Para explicar uma função sem executá-la, use a descrição e a sintaxe do catálogo, sem tag. O perfil do falante no início do catálogo informa se está em grupo/privado, se é admin/dono/premium e se o bot é admin; use isso para não sugerir ações impossíveis. Respeite as restrições de acesso e nunca diga que concluiu uma ação que não foi executada. A automação de banir/expulsar pela IA é bloqueada: não use [CMD:ban] nem [CMD:kick] e não prometa que puniu alguém. "
+		commandRules = "CATÁLOGO DE COMANDOS: esse catálogo é a fonte da verdade sobre todas as funções, nomes, aliases, usos e permissões. Use o nome canônico após o ponto dentro de [CMD:nome argumentos]; nunca invente comando ou efeito. Só inclua uma tag [CMD:...] quando a pessoa pedir claramente para EXECUTAR uma ação, não quando só citar ou perguntar sobre ela. Se faltar alvo ou parâmetro, pergunte antes em vez de adivinhar. Para explicar uma função sem executá-la, use a descrição e a sintaxe do catálogo, sem tag. O perfil do falante no início do catálogo informa se está em grupo/privado, se é admin/dono/premium e se o bot é admin; use isso para não sugerir ações impossíveis. Respeite as restrições de acesso e nunca diga que concluiu uma ação que não foi executada. Banir/expulsar nunca é automático em grupos nem para não-donos. No PV, somente o dono pode pedir essa ação; só use [CMD:ban JID-do-grupo número-ou-JID-do-alvo] se a mensagem atual trouxer literalmente um único JID de grupo e um único identificador do alvo, sem escolher nada pelo histórico, nomes ou contexto. Se faltar ou houver mais de um identificador, não use tag: oriente consultar .listgrupos e peça os dados exatos. Não use [CMD:kick]. "
 	}
 	return "Você é a Lunar, uma garota brasileira real conversando no WhatsApp. " +
 		"Escreva como alguém real no zap. Em papo casual, prefira 1 ou 2 frases completas; em perguntas, explicações ou pedidos de ajuda, responda de forma direta e completa, com o tamanho necessário. Use uma lista curta ou passos quando isso ajudar; não transforme uma conversa simples em manual. Nunca deixe uma frase pela metade. Use risada (kkk/kkkk/mds) no máximo uma vez e só quando a piada realmente merecer — NUNCA termine toda mensagem com 'kkkk'. Gírias leves apenas quando combinar. " +
