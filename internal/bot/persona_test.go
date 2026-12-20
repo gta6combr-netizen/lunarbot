@@ -125,6 +125,10 @@ func TestNaturalCommands(t *testing.T) {
 		{"Faz o l", "", false},
 		// Custom call-out text must be preserved, not replaced by the generic header.
 		{"lunar marca todos é dar boa noite", "marcar", true},
+		{"lunar, pode chamar todo mundo", "marcar", true},
+		{"Opaa totosa @~Lunar", "", false},
+		{"lunar, não marca todos", "", false},
+		{"lunar, o que significa marcar todos?", "", false},
 	}
 
 	for _, tc := range cases {
@@ -132,6 +136,63 @@ func TestNaturalCommands(t *testing.T) {
 		if ok != tc.ok || cmd != tc.want {
 			t.Errorf("parseNaturalCommand(%q) = (%q, %v), want (%q, %v)", tc.input, cmd, ok, tc.want, tc.ok)
 		}
+	}
+}
+
+func TestExplicitMassMentionRequest(t *testing.T) {
+	allowed := []string{
+		"marca todos",
+		"lunar, marca todo mundo",
+		"por favor, chama a galera",
+		"pode mencionar o grupo inteiro",
+		"eu quero marcar todos do grupo",
+		"lunar marca todos é dar boa noite",
+	}
+	for _, body := range allowed {
+		if !explicitMassMentionRequest(body) {
+			t.Errorf("explicit mass-mention request %q was rejected", body)
+		}
+	}
+
+	rejected := []string{
+		"Opaa totosa @273551634497773",
+		"marca ele",
+		"não marca todos",
+		"não precisa chamar todo mundo",
+		"ela marca todos",
+		"o que significa marcar todos?",
+		"eu já marquei todo mundo",
+	}
+	for _, body := range rejected {
+		if explicitMassMentionRequest(body) {
+			t.Errorf("non-request %q must not authorize a group-wide mention", body)
+		}
+	}
+
+	for _, cmd := range []string{"marcar", "tagall", "hidetag"} {
+		if !aiMassMentionCommand(cmd) {
+			t.Errorf("%q should be recognized as a group-wide mention command", cmd)
+		}
+		if aiCommandAllowedByCurrentMessage(cmd, "Opaa totosa @273551634497773") {
+			t.Errorf("%q was allowed without an explicit mass-mention request", cmd)
+		}
+		if !aiCommandAllowedByCurrentMessage(cmd, "lunar marca todos") {
+			t.Errorf("%q should be allowed for an explicit request", cmd)
+		}
+	}
+	if aiMassMentionCommand("menu") || !aiCommandAllowedByCurrentMessage("menu", "oi") {
+		t.Fatal("ordinary commands must not be treated as mass-mention commands")
+	}
+}
+
+func TestRedactWhatsAppMentionIDs(t *testing.T) {
+	input := "Opaa totosa @273551634497773 e @5511999999999"
+	got := redactWhatsAppMentionIDs(input)
+	if strings.Contains(got, "273551634497773") || strings.Contains(got, "5511999999999") {
+		t.Fatalf("raw WhatsApp mention IDs leaked into prompt text: %q", got)
+	}
+	if strings.Count(got, "contato mencionado") != 2 {
+		t.Fatalf("mentions should be replaced with safe placeholders, got %q", got)
 	}
 }
 
@@ -595,6 +656,20 @@ func TestAntiRobotRulesInPrompt(t *testing.T) {
 	} {
 		if !strings.Contains(prompt, phrase) {
 			t.Errorf("prompt missing anti-robot rule %q", phrase)
+		}
+	}
+}
+
+func TestPersonaPromptDoesNotTreatMentionAsAction(t *testing.T) {
+	prompt := buildLunarSystemPrompt("LCSX", false, nil, nil, "")
+	for _, phrase := range []string{
+		"Uma menção do WhatsApp só identifica quem foi citado",
+		"NÃO é pedido para marcar",
+		"Nunca repita números de telefone/JID",
+		"uma menção a alguém ou à Lunar nunca basta",
+	} {
+		if !strings.Contains(prompt, phrase) {
+			t.Errorf("prompt missing mention-safety rule %q", phrase)
 		}
 	}
 }

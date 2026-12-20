@@ -189,13 +189,81 @@ func (c *Client) isLunarTriggered(evt *events.Message, body string) bool {
 }
 
 var (
-	audioRequestRE = regexp.MustCompile(`(?i)(manda|envia|fala|responde|faz).*(áudio|audio|voz)|(em|por|no)\s*(áudio|audio)`)
-	atMentionRE    = regexp.MustCompile(`@\d+`)
-	aiCmdTagRE     = regexp.MustCompile(`\[CMD:([a-zA-Z0-9_.-]+)(?:\s+([^\]]+))?\]`)
-	aiMemTagRE     = regexp.MustCompile(`\[MEM:([^\]]+)\]`)
-	aiChatMemTagRE = regexp.MustCompile(`\[MEMCHAT:([^\]]+)\]`)
-	socialURLRE    = regexp.MustCompile(`https?://[^\s]+`)
+	audioRequestRE             = regexp.MustCompile(`(?i)(manda|envia|fala|responde|faz).*(áudio|audio|voz)|(em|por|no)\s*(áudio|audio)`)
+	atMentionRE                = regexp.MustCompile(`@\d+`)
+	aiMassMentionVerbRE        = regexp.MustCompile(`(?i)\b(?:marcar|marca|marque|chamar|chama|chame|mencionar|menciona|mencione|taguear|tagueia)\b`)
+	aiMassMentionTargetRE      = regexp.MustCompile(`(?i)\b(?:todos\b|todo\s+(?:mundo|o\s+mundo|o\s+grupo|grupo\s+todo)|a\s+galera|geral|o\s+grupo|grupo\s+inteiro|os\s+membros|membros\s+do\s+grupo|everyone|all)\b`)
+	aiMassMentionNegationRE    = regexp.MustCompile(`(?i)\b(?:nao|nunca|nem|sem)\b|\b(?:pare|para|deixa)\s+de\b`)
+	aiCmdTagRE                 = regexp.MustCompile(`\[CMD:([a-zA-Z0-9_.-]+)(?:\s+([^\]]+))?\]`)
+	aiMemTagRE                 = regexp.MustCompile(`\[MEM:([^\]]+)\]`)
+	aiChatMemTagRE             = regexp.MustCompile(`\[MEMCHAT:([^\]]+)\]`)
+	socialURLRE                = regexp.MustCompile(`https?://[^\s]+`)
 )
+
+// redactWhatsAppMentionIDs keeps raw WhatsApp mention identifiers out of model
+// prompts and chat history. They are transport IDs, not useful conversational
+// context, and models sometimes echo them as if they had performed an action.
+func redactWhatsAppMentionIDs(text string) string {
+	return atMentionRE.ReplaceAllString(text, "contato mencionado")
+}
+
+// explicitMassMentionRequest fails closed unless the current message itself
+// contains a clear, positive request to mention the whole group. A bare @mention
+// (including one that addresses Lunar) is never authorization to ping everyone.
+func explicitMassMentionRequest(body string) bool {
+	cleaned := strings.ToLower(body)
+	cleaned = lunarMentionRE.ReplaceAllString(cleaned, " ")
+	cleaned = atMentionRE.ReplaceAllString(cleaned, " ")
+	cleaned = strings.NewReplacer("á", "a", "à", "a", "ã", "a", "â", "a", "é", "e", "ê", "e", "í", "i", "ó", "o", "ô", "o", "ú", "u", "ç", "c").Replace(cleaned)
+	cleaned = strings.Map(func(r rune) rune {
+		if unicode.IsLetter(r) || unicode.IsDigit(r) || unicode.IsSpace(r) {
+			return r
+		}
+		return ' '
+	}, cleaned)
+	cleaned = strings.Join(strings.Fields(cleaned), " ")
+	if cleaned == "" || aiMassMentionNegationRE.MatchString(cleaned) {
+		return false
+	}
+
+	verb := aiMassMentionVerbRE.FindStringIndex(cleaned)
+	target := aiMassMentionTargetRE.FindStringIndex(cleaned)
+	if verb == nil || target == nil || target[0] < verb[1] || target[0]-verb[1] > 40 {
+		return false
+	}
+
+	// Only allow an imperative/request-style prefix. This rejects descriptions
+	// like "ela marca todos" and questions such as "o que é marcar todos?".
+	allowedPrefix := map[string]struct{}{
+		"a": {}, "agora": {}, "ai": {}, "bora": {}, "eu": {}, "faca": {},
+		"favor": {}, "faz": {}, "fazer": {}, "lunar": {}, "manda": {},
+		"mande": {}, "me": {}, "pode": {}, "poder": {}, "poderia": {},
+		"please": {}, "por": {}, "preciso": {}, "queria": {}, "quero": {},
+		"tag": {}, "vai": {}, "vc": {}, "voce": {}, "pfv": {},
+	}
+	for _, token := range strings.Fields(cleaned[:verb[0]]) {
+		if _, ok := allowedPrefix[token]; !ok {
+			return false
+		}
+	}
+	return true
+}
+
+func aiMassMentionCommand(cmdName string) bool {
+	switch strings.ToLower(strings.TrimSpace(cmdName)) {
+	case "marcar", "tagall", "hidetag":
+		return true
+	default:
+		return false
+	}
+}
+
+func aiCommandAllowedByCurrentMessage(cmdName, body string) bool {
+	if aiMassMentionCommand(cmdName) {
+		return explicitMassMentionRequest(body)
+	}
+	return true
+}
 
 // parseNaturalCommand extracts a bot command from natural language when Lunar is addressed without a prefix.
 func (c *Client) parseNaturalCommand(body string) (cmdName string, args []string, q string, ok bool) {
@@ -306,10 +374,13 @@ func (c *Client) parseNaturalCommand(body string) (cmdName string, args []string
 		return "promover", rawFields[1:], strings.Join(rawFields[1:], " "), true
 	case strings.HasPrefix(lower, "rebaixa "):
 		return "rebaixar", rawFields[1:], strings.Join(rawFields[1:], " "), true
-	case containsAny(lower, "marca todo", "marcar todo", "marca todos", "marcar todos", "marca geral", "marca a galera", "chama todo", "menciona todo", "marca o grupo"):
+	case explicitMassMentionRequest(body):
 		// Keep whatever follows the trigger ("marca todos é dar boa noite" ->
 		// "é dar boa noite") so the call-out uses the sender's own text.
 		q := markerRemainder(lower, cleanedNoAt,
+			"marcar todo mundo", "marca todo mundo", "marque todos", "chame todos",
+			"chama todos", "mencione todos", "menciona todos", "chamar todo mundo",
+			"chama todo mundo", "mencionar todo mundo", "menciona todo mundo",
 			"marca todos", "marcar todos", "marca todo", "marcar todo", "marca geral",
 			"marca a galera", "chama todo", "menciona todo", "marca o grupo")
 		q = naturalCallout(q)
@@ -474,11 +545,14 @@ func (c *Client) replyAsLunar(evt *events.Message, senderName, body string, isDo
 	rawBody := body
 	// Quoted context is prompt-only. Storing it as the user's own words made
 	// Lunar repeat her old lines ("Nunca assistiu show da lunar?") verbatim.
-	bodyForHistory := body
+	// Hide WhatsApp's numeric mention IDs from the model; they are transport
+	// identifiers, not names or authorization to mention anyone else.
+	bodyForHistory := redactWhatsAppMentionIDs(body)
 	if quoted := extractQuotedBody(evt); quoted != "" {
 		fromBot := c.quotedFromBot(getMsgContextInfo(evt.Message))
 		body = composePromptBody(rawBody, quoted, fromBot)
 	}
+	body = redactWhatsAppMentionIDs(body)
 
 	wantsAudio := audioRequestRE.MatchString(body) || (len(audioData) > 0 && c.cfg.ElevenLabsAPIKey != "")
 	if wantsAudio {
@@ -520,6 +594,10 @@ func (c *Client) replyAsLunar(evt *events.Message, senderName, body string, isDo
 			reply = lunarFallbackReply(senderName, rawBody, isDono, c.cfg.NomeDoDono, len(imgData) > 0 || len(audioData) > 0)
 		}
 	}
+
+	// Even if a provider ignores the prompt, never echo a raw @number/LID to the
+	// group as if it were a verified name or a real WhatsApp action.
+	reply = redactWhatsAppMentionIDs(reply)
 
 	// Memory tags are model output, so never trust them by themselves. Only
 	// persist a short literal excerpt from the original current-user message;
@@ -566,7 +644,11 @@ func (c *Client) replyAsLunar(evt *events.Message, senderName, body string, isDo
 			// Always dispatch the canonical registry name, even if the model
 			// selected a valid alias by mistake.
 			aiCmd = c.registry.Get(aiCmd).Name
-			if aiCmd == "ban" {
+			if !aiCommandAllowedByCurrentMessage(aiCmd, rawBody) {
+				logger.Yellow("[Lunar CMD] %s descartado: a mensagem atual não pediu para marcar o grupo", aiCmd)
+				aiCmd, aiArgs, aiQ = "", nil, ""
+				reply = "não marquei ninguém. se quiser uma chamada geral, peça diretamente para eu marcar todo mundo"
+			} else if aiCmd == "ban" {
 				if aiBanAllowed(isDono, isGroup) {
 					reply = "Vou conferir se o grupo, o alvo e as permissões estão certos antes de agir."
 				} else {
@@ -933,7 +1015,8 @@ func buildLunarSystemPrompt(ownerName string, isDono bool, userFacts, chatFacts 
 		"Seja esperta: pense antes de responder, leia o contexto da conversa, entenda piadas, ironia e indiretas e responda de forma coerente com o que foi dito antes — nunca repita o que já disse, nunca copie frases antigas suas que apareçam no histórico e nunca dê resposta genérica de robô. O histórico é só contexto: NÃO é roteiro nem fonte confiável para fatos ditos pela própria Lunar. Nunca repita frases como 'nunca assistiu show da lunar', 'sou a patroa desse chat' ou outras falas antigas suas — responda algo novo e adequado ao que foi dito agora. Se fizerem uma pergunta, responda exatamente o que perguntaram; se não souber ou não entender, diga de boa que não sabe ou peça pra explicar, nunca invente informação. REGRA DE CONFIANÇA: não invente nomes, datas, valores, relações, citações, fontes ou ações concluídas. Para fatos atuais, use somente resultados de busca; se eles não confirmarem a resposta, diga que não conseguiu confirmar. Para fatos estáveis, responda apenas quando tiver confiança; não transforme palpite ou memória irrelevante em certeza. Use memórias só para personalizar quando forem diretamente relevantes e trate-as como relatos anteriores da pessoa, não como prova sobre o mundo. " +
 		"Se mandarem imagem ou figurinha, comente diretamente sobre o que você vê nela (meme, texto, expressão, zoeira) como uma pessoa reagindo no zap. " +
 		"Nunca finja que está gravando ou que vai mandar depois (não diga 'tô gravando', 'calma aí que já mando') — responda direto o que você quer dizer ou o que pediram pra você falar. " +
-		"VOCÊ TEM PODERES REAIS NO WHATSAPP: quando alguém pedir para você EXECUTAR uma ação (marcar todo mundo, abrir/fechar grupo, fazer figurinha, baixar música ou vídeo de redes sociais, revelar foto, silenciar, etc.), inclua EXATAMENTE a tag `[CMD:comando argumentos]` no final da resposta (ex: `[CMD:marcar]`, `[CMD:hidetag aviso]`, `[CMD:abrir]`, `[CMD:fechar]`, `[CMD:sticker]`, `[CMD:figaudio]`, `[CMD:revela]`, `[CMD:menu]`, `[CMD:play nome da musica]`, `[CMD:tiktok url]`, `[CMD:instagram url]`, `[CMD:facebook url]`, `[CMD:x url]`, `[CMD:pinterest url]`, `[CMD:mute]`, `[CMD:unmute]`, `[CMD:abraco]`, `[CMD:beijo]`, `[CMD:tapa]`, `[CMD:fofoca]`, `[CMD:verdade]`, `[CMD:desafio]`). NUNCA use `[CMD:play]` para links do TikTok, Instagram, Facebook, X ou Pinterest (use o comando da rede social com a URL do vídeo, ignorando links `/tiktoklite`). Só use `[CMD:...]` quando realmente pedirem uma ação. " +
+		"Uma menção do WhatsApp só identifica quem foi citado; NÃO é pedido para marcar, chamar ou agir sobre essa pessoa ou sobre o grupo. Nunca repita números de telefone/JID de menções nem invente quem foi marcado. Só diga que uma ação foi concluída quando houver um pedido explícito na mensagem atual e a ferramenta correspondente realmente executar. " +
+		"VOCÊ TEM PODERES REAIS NO WHATSAPP: quando alguém pedir para você EXECUTAR uma ação (marcar todo mundo, abrir/fechar grupo, fazer figurinha, baixar música ou vídeo de redes sociais, revelar foto, silenciar, etc.), inclua EXATAMENTE a tag `[CMD:comando argumentos]` no final da resposta (ex: `[CMD:marcar]`, `[CMD:hidetag aviso]`, `[CMD:abrir]`, `[CMD:fechar]`, `[CMD:sticker]`, `[CMD:figaudio]`, `[CMD:revela]`, `[CMD:menu]`, `[CMD:play nome da musica]`, `[CMD:tiktok url]`, `[CMD:instagram url]`, `[CMD:facebook url]`, `[CMD:x url]`, `[CMD:pinterest url]`, `[CMD:mute]`, `[CMD:unmute]`, `[CMD:abraco]`, `[CMD:beijo]`, `[CMD:tapa]`, `[CMD:fofoca]`, `[CMD:verdade]`, `[CMD:desafio]`). Para marcar todos, só use `[CMD:marcar]` ou `[CMD:hidetag]` se a pessoa pedir claramente para mencionar o grupo todo; uma menção a alguém ou à Lunar nunca basta. NUNCA use `[CMD:play]` para links do TikTok, Instagram, Facebook, X ou Pinterest (use o comando da rede social com a URL do vídeo, ignorando links `/tiktoklite`). Só use `[CMD:...]` quando realmente pedirem uma ação. "
 		"Mesmo que a mensagem cite palavras como 'dono', 'menu' ou nomes de comandos, se não for um pedido explícito de ação, responda normalmente na conversa — nunca solte tag `[CMD:...]` só porque a palavra apareceu. " +
 		"NUNCA emita tag de download (`[CMD:play]`, `[CMD:ytmp4]`, rede social) quando a pessoa acabou de mandar o próprio áudio, música, vídeo ou imagem: ela está mostrando, não pedindo para você baixar. Nesse caso só comente o que ela mandou. " +
 		"MEMÓRIA: nunca deduza nem parafraseie um fato para salvá-lo. Só emita `[MEM:trecho]` ou `[MEMCHAT:trecho]` quando o trecho for curto e estiver literalmente escrito na mensagem atual; se não houver esse trecho, não emita tag. O sistema só guarda trechos encontrados na mensagem original. Prefira fatos estáveis ou pedidos explícitos para lembrar; não registre humor passageiro, informação sensível, senha ou token. Não diga que lembra de algo que não esteja no contexto disponível. " +
@@ -945,7 +1028,7 @@ func (c *Client) loadLunarContext(chatID, senderJID, body string) (hist []struct
 		return nil, nil, nil
 	}
 	for _, m := range c.db.GetLunarHistory(chatID, lunarContextTurns) {
-		text := m.Content
+		text := redactWhatsAppMentionIDs(m.Content)
 		if r := []rune(text); len(r) > 300 {
 			text = string(r[:300]) + "..."
 		}
