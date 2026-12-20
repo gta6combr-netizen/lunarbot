@@ -660,4 +660,72 @@ func registerAdmin(r *Registry) {
 			return ctx.Reply(fmt.Sprintf("✅ Registro Go tipado: *%d* comandos únicos carregados sem conflitos.", len(ctx.Registry.AllUnique())))
 		},
 	})
+
+	r.Register(&Command{
+		Name: "inativos", Category: "admin", Admin: true, OnlyGroup: true,
+		Description: "Lista membros sem atividade/XP no grupo",
+		Execute: func(ctx *Context) error {
+			if ctx.GroupInfo == nil || len(ctx.GroupInfo.Participants) == 0 {
+				return ctx.Reply("❌ Sem participantes.")
+			}
+			var botUser string
+			if raw := ctx.Bot.Raw(); raw != nil && raw.Store != nil && raw.Store.ID != nil {
+				botUser = raw.Store.ID.User
+			}
+			var mentions []string
+			var sb strings.Builder
+			count := 0
+			for _, p := range ctx.GroupInfo.Participants {
+				if botUser != "" && (p.JID.User == botUser || p.PhoneNumber.User == botUser) {
+					continue
+				}
+				u := ctx.DB.GetScopedUser(ctx.ScopeID, p.JID.String())
+				if u.XP == 0 && u.Level <= 1 && !p.PhoneNumber.IsEmpty() {
+					u = ctx.DB.GetScopedUser(ctx.ScopeID, p.PhoneNumber.String())
+				}
+				if u.XP == 0 && u.Level <= 1 {
+					count++
+					if count <= 30 {
+						mentions = append(mentions, p.JID.String())
+						sb.WriteString(fmt.Sprintf("%d. %s\n", count, mentionTag(p.JID)))
+					}
+				}
+			}
+			if count == 0 {
+				return ctx.Reply("✅ Todos os membros do grupo já tiveram atividade!")
+			}
+			header := fmt.Sprintf("💤 *Membros inativos (%d):*\n\n", count)
+			return ctx.Bot.SendText(ctx.From, header+sb.String(), mentions...)
+		},
+	})
+
+	r.Register(&Command{
+		Name: "enquete", Aliases: []string{"votacao", "poll"}, Category: "admin", Admin: true, OnlyGroup: true,
+		Description: "Cria uma enquete rápida (.enquete pergunta | op1 | op2)",
+		Execute: func(ctx *Context) error {
+			parts := strings.Split(ctx.Q, "|")
+			if len(parts) < 3 {
+				return ctx.Reply("❗ Use: `.enquete Pergunta | Opção 1 | Opção 2`")
+			}
+			question := strings.TrimSpace(parts[0])
+			var sb strings.Builder
+			sb.WriteString(fmt.Sprintf("📊 *ENQUETE:* %s\n\n", question))
+			nums := []string{"1️⃣", "2️⃣", "3️⃣", "4️⃣", "5️⃣", "6️⃣", "7️⃣", "8️⃣", "9️⃣"}
+			idx := 0
+			for _, opt := range parts[1:] {
+				opt = strings.TrimSpace(opt)
+				if opt == "" {
+					continue
+				}
+				emoji := "•"
+				if idx < len(nums) {
+					emoji = nums[idx]
+				}
+				sb.WriteString(fmt.Sprintf("%s %s\n", emoji, opt))
+				idx++
+			}
+			sb.WriteString("\n_Reaja ou responda com o número da sua escolha!_")
+			return ctx.Reply(sb.String())
+		},
+	})
 }
