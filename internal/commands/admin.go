@@ -387,7 +387,25 @@ func registerAdmin(r *Registry) {
 		Name: "unban", Category: "admin", Admin: true, OnlyGroup: true,
 		Description: "Remove da blacklist",
 		Execute: func(ctx *Context) error {
-			target := resolveTarget(ctx)
+			var target types.JID
+			if len(ctx.Args) > 0 && !strings.HasPrefix(strings.TrimSpace(ctx.Args[0]), "@") {
+				rawNum := strings.Join(ctx.Args, "")
+				var digits strings.Builder
+				for _, r := range rawNum {
+					if r >= '0' && r <= '9' {
+						digits.WriteRune(r)
+					}
+				}
+				if d := digits.String(); len(d) >= 10 {
+					if len(d) == 10 || len(d) == 11 {
+						d = "55" + d
+					}
+					target = types.NewJID(d, types.DefaultUserServer)
+				}
+			}
+			if target.IsEmpty() {
+				target = ctx.Bot.ResolvePN(resolveTarget(ctx))
+			}
 			if target.IsEmpty() {
 				return ctx.Reply("❗ Informe o número.")
 			}
