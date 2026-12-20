@@ -51,9 +51,8 @@ RUN mkdir -p /app/database /app/temp \
     && useradd -r -u 10001 -m lunar \
     && chown -R lunar:lunar /app
 
-# Sessão e dados sobrevivem a rebuilds/replace do container.
-VOLUME ["/app/database"]
-
+# Dados em /app/database: anexe um Volume do Railway neste caminho
+# (a instrução VOLUME do Docker não é suportada na validação do Railway).
 EXPOSE 8080
 HEALTHCHECK --interval=30s --timeout=5s --start-period=15s --retries=3 \
     CMD sh -c 'curl -sf "http://127.0.0.1:${PORT:-8080}/health" || exit 1'

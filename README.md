@@ -87,7 +87,7 @@ docs/              MENU.txt (referência), NOVOS_MODULOS.md
 
 ## Operação
 
-- **Sessão/dados:** volume `/app/database` (nunca versionado no git).
+- **Sessão/dados:** `/app/database` (nunca versionado no git). No Railway, anexe um Volume do serviço neste caminho; localmente, use `-v` no `docker run`.
 - **Temporários:** `/app/temp`, limpos automaticamente (`tempCleanupMinutes`).
 - **Logs:** coloridos no stdout (Docker logs).
 - **Encerramento:** `SIGTERM`/`Ctrl-C` fecha o HTTP server graciosamente.
