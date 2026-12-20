@@ -362,6 +362,9 @@ func registerAdmin(r *Registry) {
 					return ctx.Reply("❗ Marque ou informe o número da pessoa (não posso me colocar na blacklist).")
 				}
 				_ = ctx.DB.AddBlacklist(ctx.From.String(), target.String(), "blacklist", ctx.Sender.String())
+				if ctx.IsBotAdmin {
+					_, _ = ctx.Bot.Raw().UpdateGroupParticipants(context.Background(), ctx.From, []types.JID{target}, whatsmeow.ParticipantChangeRemove)
+				}
 				return ctx.Bot.SendText(ctx.From, fmt.Sprintf("⛔ %s adicionado à blacklist.", mentionTag(target)), target.String())
 			case "del", "rm", "remove":
 				target := resolveBLTarget()
