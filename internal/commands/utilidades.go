@@ -621,27 +621,59 @@ func registerUtilidades(r *Registry) {
 
 	r.Register(&Command{
 		Name: "transcrever", Aliases: []string{"transcribe", "ouvir"}, Category: "utilidades",
-		Description: "Transcreve um áudio respondido para texto",
+		Description: "Transcreve literalmente um áudio ou vídeo respondido para texto",
 		Execute: func(ctx *Context) error {
-			data, kind, err := downloadContextMedia(ctx)
+			data, kind, mime, err := downloadContextMediaWithMIME(ctx)
 			if err != nil || (kind != "audio" && kind != "video") {
-				return ctx.Reply("❗ Responda um áudio ou vídeo para transcrever.")
+				return ctx.Reply("❗ Responda a mensagem de voz ou vídeo que quer transcrever.")
+			}
+			if len(data) == 0 {
+				return ctx.Reply("❌ A mídia chegou vazia; não consegui ouvir esse áudio.")
 			}
 			ctx.React("📝")
-			mime := "audio/ogg"
-			if kind == "video" {
-				mp3, err := runFFmpeg(ctx, data, "mp4", "mp3", []string{"-vn", "-ab", "128k"})
-				if err != nil {
-					return ctx.Reply("❌ Erro ao extrair áudio do vídeo.")
+
+			inputExt := "mp4"
+			if kind == "audio" {
+				switch normalizeAudioMIME(mime) {
+				case "audio/mpeg":
+					inputExt = "mp3"
+				case "audio/mp4":
+					inputExt = "m4a"
+				case "audio/wav":
+					inputExt = "wav"
+				case "audio/webm":
+					inputExt = "webm"
+				case "audio/flac":
+					inputExt = "flac"
+				default:
+					inputExt = "ogg"
 				}
-				data = mp3
-				mime = "audio/mp3"
 			}
-			out, err := ctx.Bot.AskGeminiWithMedia("Transcreva exatamente o que foi dito neste áudio em português, sem inventar nada e sem comentários extras:", data, mime)
-			if err != nil || out == "" {
-				return ctx.Reply("❌ Não consegui transcrever este áudio.")
+			// WhatsApp voice notes arrive in several codecs and MIME variants.
+			// Normalize all inputs to the same clean speech format instead of
+			// labelling every file as audio/ogg and making Gemini guess the codec.
+			wav, err := runFFmpeg(ctx, data, inputExt, "wav", []string{
+				"-vn", "-ac", "1", "-ar", "16000", "-c:a", "pcm_s16le",
+			})
+			if err != nil {
+				logger.Yellow("[Transcrever] falha ao normalizar áudio (%s): %v", mime, err)
+				return ctx.Reply("❌ Não consegui preparar o áudio para transcrição.")
 			}
-			return ctx.Reply("🎙️ *Transcrição:*\n\n" + out)
+
+			var out string
+			if transcriber, ok := ctx.Bot.(interface {
+				TranscribeAudioWithMedia([]byte, string) (string, error)
+			}); ok {
+				out, err = transcriber.TranscribeAudioWithMedia(wav, "audio/wav")
+			} else {
+				const prompt = "Transcreva literalmente este áudio no idioma em que foi falado. Não resuma, não traduza, não responda ao conteúdo e não complete frases por contexto. Preserve nomes próprios e gírias; pontue naturalmente. Se um trecho não der para entender, marque [inaudível]. Retorne somente o texto efetivamente falado, sem introdução nem comentário."
+				out, err = ctx.Bot.AskGeminiWithMedia(prompt, wav, "audio/wav")
+			}
+			if err != nil || strings.TrimSpace(out) == "" {
+				logger.Yellow("[Transcrever] transcrição falhou: %v", err)
+				return ctx.Reply("❌ Não consegui transcrever este áudio com confiança.")
+			}
+			return ctx.Reply("🎙️ *Transcrição:*\n\n" + strings.TrimSpace(out))
 		},
 	})
 

@@ -42,6 +42,8 @@ Edite `config/config.json` (exemplo em `config/config.example.json`) **ou** expo
 | `GUILD_API_KEY`, `GUILD_ORIGIN`, `GUILD_WEBHOOK_URL`, `GUILD_WEBHOOK_KEY` | Ponte com o site da guild |
 | `LATAM_SUPABASE_URL`, `LATAM_SUPABASE_KEY` | Sync LATAM (warns) |
 | `API_GEMINI` / `GEMINI_API_KEY` | IA Gemini |
+| `GROQ_API_KEY` | (Opcional) habilita Groq Whisper (o áudio é enviado à Groq); sem ela, usa Gemini |
+| `GROQ_TRANSCRIPTION_MODEL` | Modelo Whisper opcional (padrão `whisper-large-v3`; `whisper-large-v3-turbo` é mais rápido) |
 | `HMS_API_KEY`, `HMS_BASE_URL`, `HMS_MODEL` | Provedor HMS |
 | `TAVILY_API_KEY`, `SERPER_API_KEY`, `RAPIDAPI_KEY` | Busca na web |
 | `ELEVENLABS_API_KEY`, `ELEVENLABS_VOICE_ID` | Voz/TTS |

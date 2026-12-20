@@ -16,6 +16,8 @@ import (
 	"strings"
 	"time"
 
+	"go.mau.fi/whatsmeow/proto/waE2E"
+
 	"nyxbot-go/internal/httpx"
 )
 
@@ -392,38 +394,69 @@ func detectCrop(ctx *Context, inData []byte, ext string) string {
 }
 
 func downloadContextMedia(ctx *Context) ([]byte, string, error) {
-	// Check own message first, then quoted
-	candidates := []*Context{ctx}
-	_ = candidates
-	m := ctx.Message
-	if m.ImageMessage != nil {
-		b, err := ctx.Bot.Raw().Download(context.Background(), m.ImageMessage)
-		return b, "image", err
+	data, kind, _, err := downloadContextMediaWithMIME(ctx)
+	return data, kind, err
+}
+
+// downloadContextMediaWithMIME downloads media from the command message or its
+// quoted message, including media nested inside ephemeral/view-once wrappers.
+func downloadContextMediaWithMIME(ctx *Context) ([]byte, string, string, error) {
+	if ctx == nil || ctx.Bot == nil {
+		return nil, "", "", fmt.Errorf("bot indisponível")
 	}
-	if m.VideoMessage != nil {
-		b, err := ctx.Bot.Raw().Download(context.Background(), m.VideoMessage)
-		return b, "video", err
+	raw := ctx.Bot.Raw()
+	if raw == nil {
+		return nil, "", "", fmt.Errorf("bot indisponível")
 	}
-	if qm, _ := quotedOrCachedViewOnce(ctx); qm != nil {
-		inner := unwrapViewOnce(qm)
-		if inner.ImageMessage != nil {
-			b, err := ctx.Bot.Raw().Download(context.Background(), inner.ImageMessage)
-			return b, "image", err
+	download := func(message *waE2E.Message) ([]byte, string, string, error) {
+		inner, _ := unwrapViewOnceLayers(message)
+		if inner == nil {
+			return nil, "", "", nil
 		}
-		if inner.VideoMessage != nil {
-			b, err := ctx.Bot.Raw().Download(context.Background(), inner.VideoMessage)
-			return b, "video", err
-		}
-		if inner.AudioMessage != nil {
-			b, err := ctx.Bot.Raw().Download(context.Background(), inner.AudioMessage)
-			return b, "audio", err
-		}
-		if inner.StickerMessage != nil {
-			b, err := ctx.Bot.Raw().Download(context.Background(), inner.StickerMessage)
-			return b, "sticker", err
+		switch {
+		case inner.ImageMessage != nil:
+			data, err := ctx.Bot.Raw().Download(context.Background(), inner.ImageMessage)
+			return data, "image", "image/jpeg", err
+		case inner.VideoMessage != nil:
+			data, err := ctx.Bot.Raw().Download(context.Background(), inner.VideoMessage)
+			return data, "video", "video/mp4", err
+		case inner.AudioMessage != nil:
+			data, err := ctx.Bot.Raw().Download(context.Background(), inner.AudioMessage)
+			mime := normalizeAudioMIME(inner.AudioMessage.GetMimetype())
+			return data, "audio", mime, err
+		case inner.StickerMessage != nil:
+			data, err := ctx.Bot.Raw().Download(context.Background(), inner.StickerMessage)
+			return data, "sticker", "image/webp", err
+		default:
+			return nil, "", "", nil
 		}
 	}
-	return nil, "", fmt.Errorf("nenhuma mídia encontrada")
+
+	if data, kind, mime, err := download(ctx.Message); kind != "" || err != nil {
+		return data, kind, mime, err
+	}
+	if quoted, _ := quotedOrCachedViewOnce(ctx); quoted != nil {
+		if data, kind, mime, err := download(quoted); kind != "" || err != nil {
+			return data, kind, mime, err
+		}
+	}
+	return nil, "", "", fmt.Errorf("nenhuma mídia encontrada")
+}
+
+func normalizeAudioMIME(mime string) string {
+	mime = strings.ToLower(strings.TrimSpace(strings.Split(mime, ";")[0]))
+	switch mime {
+	case "audio/x-wav":
+		return "audio/wav"
+	case "audio/mp3":
+		return "audio/mpeg"
+	case "audio/x-m4a":
+		return "audio/mp4"
+	case "audio/ogg", "audio/mpeg", "audio/mp4", "audio/wav", "audio/webm", "audio/flac":
+		return mime
+	default:
+		return "audio/ogg"
+	}
 }
 
 func runFFmpeg(ctx *Context, inData []byte, inExt, outExt string, args []string) ([]byte, error) {
