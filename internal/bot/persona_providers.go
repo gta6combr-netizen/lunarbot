@@ -123,10 +123,10 @@ func transcribeAudioWithWhisper(ctx context.Context, client *http.Client, endpoi
 		model = "whisper-large-v3"
 	}
 	for key, value := range map[string]string{
-		"model":          model,
-		"language":       "pt",
+		"model":           model,
+		"language":        "pt",
 		"response_format": "json",
-		"temperature":    "0",
+		"temperature":     "0",
 		"prompt":          "Transcrição literal em português do Brasil. Preserve nomes próprios e gírias; não traduza, não resuma e não invente palavras. Marque trechos inaudíveis como [inaudível].",
 	} {
 		if err := form.WriteField(key, value); err != nil {
