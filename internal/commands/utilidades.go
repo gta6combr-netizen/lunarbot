@@ -15,6 +15,7 @@ import (
 	"net"
 	"net/url"
 	"nyxbot-go/internal/db"
+	"nyxbot-go/internal/logger"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -71,12 +72,38 @@ func CacheViewOnce(id string, msg *waE2E.Message) {
 	if id == "" || msg == nil {
 		return
 	}
-	inner, isViewOnce := unwrapViewOnceLayers(msg)
-	if !isViewOnce || !hasMedia(inner) {
+	inner, isWrapper := unwrapViewOnceLayers(msg)
+	if !hasMedia(inner) {
+		return
+	}
+	// View-once pode chegar como envelope (viewOnceMessageV2...) OU apenas
+	// como flag viewOnce dentro da própria mídia — os dois casos precisam
+	// do cache, porque a mensagem citada vem sem directPath.
+	isViewOnce := isWrapper || hasViewOnceFlag(inner)
+	if !isViewOnce {
 		return
 	}
 	viewOnceCachePut(id, msg)
 	persistViewOnce(id, msg)
+	logger.Yellow("[ViewOnce] cacheado id=%s directPath=%v", id, hasDirectPathMedia(inner))
+}
+
+// hasViewOnceFlag reports whether the media itself carries the viewOnce flag
+// (view-once messages that arrive without an envelope wrapper).
+func hasViewOnceFlag(m *waE2E.Message) bool {
+	return m.GetImageMessage().GetViewOnce() ||
+		m.GetVideoMessage().GetViewOnce() ||
+		m.GetAudioMessage().GetViewOnce()
+}
+
+// hasDirectPathMedia reports whether any downloadable part of the message has
+// the directPath required by whatsmeow's Download (its absence yields
+// "no url present").
+func hasDirectPathMedia(m *waE2E.Message) bool {
+	return m.GetImageMessage().GetDirectPath() != "" ||
+		m.GetVideoMessage().GetDirectPath() != "" ||
+		m.GetAudioMessage().GetDirectPath() != "" ||
+		m.GetDocumentMessage().GetDirectPath() != ""
 }
 
 func viewOnceCachePut(id string, msg *waE2E.Message) {
@@ -746,11 +773,16 @@ func registerUtilidades(r *Registry) {
 		Name: "revela", Aliases: []string{".", "salvarviewonce"}, Category: "utilidades",
 		Description: "Revela mídia de visualização única respondida",
 		Execute: func(ctx *Context) error {
-			qm := quotedOrCachedViewOnce(ctx)
+			qm, fromCache := quotedOrCachedViewOnce(ctx)
 			if qm == nil {
 				return ctx.Reply("❗ Responda uma mídia de visualização única.")
 			}
 			inner := unwrapViewOnce(qm)
+			origem := "citada"
+			if fromCache {
+				origem = "cache"
+			}
+			logger.Cyan("[Revela] stanzaID=%q origem=%s directPath=%v", replyStanzaID(ctx), origem, hasDirectPathMedia(inner))
 			if inner.ImageMessage != nil {
 				if inner.ImageMessage.GetURL() == "" && inner.ImageMessage.GetDirectPath() != "" {
 					u := "https://mmg.whatsapp.net" + inner.ImageMessage.GetDirectPath()
@@ -1407,19 +1439,27 @@ func unwrapViewOnce(m *waE2E.Message) *waE2E.Message {
 	return proto.Clone(inner).(*waE2E.Message)
 }
 
-// quotedOrCachedViewOnce returns the view-once message for the replied stanza,
-// preferring the cache (memory or disk): WhatsApp often strips the media from
-// the quoted stub of view-once messages, so the cached copy is the only one
-// that reliably carries URL/DirectPath.
-func quotedOrCachedViewOnce(ctx *Context) *waE2E.Message {
+// replyStanzaID returns the stanza ID of the message being replied to.
+func replyStanzaID(ctx *Context) string {
 	ci := getContextInfo(ctx.Message)
 	if ci == nil && ctx.Message != nil && ctx.Message.EphemeralMessage != nil {
 		ci = getContextInfo(ctx.Message.EphemeralMessage.Message)
 	}
-	if ci != nil {
-		if m := GetCachedViewOnce(ci.GetStanzaID()); m != nil {
-			return m
+	if ci == nil {
+		return ""
+	}
+	return ci.GetStanzaID()
+}
+
+// quotedOrCachedViewOnce returns the view-once message for the replied stanza,
+// preferring the cache (memory or disk) — reported via the second result.
+// WhatsApp strips the media from the quoted stub of view-once messages, so
+// the cached copy is the only one that reliably carries directPath.
+func quotedOrCachedViewOnce(ctx *Context) (*waE2E.Message, bool) {
+	if sid := replyStanzaID(ctx); sid != "" {
+		if m := GetCachedViewOnce(sid); m != nil {
+			return m, true
 		}
 	}
-	return getQuotedMessage(ctx)
+	return getQuotedMessage(ctx), false
 }

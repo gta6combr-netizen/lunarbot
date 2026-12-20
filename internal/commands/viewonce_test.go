@@ -75,6 +75,12 @@ func TestCacheViewOnceFiltersCommonMessages(t *testing.T) {
 	if GetCachedViewOnce("vo1") == nil {
 		t.Fatal("view-once com mídia deveria ser cacheada")
 	}
+	// view-once também chega às vezes só com a flag na mídia (sem envelope)
+	voFlag := true
+	CacheViewOnce("flag", &waE2E.Message{ImageMessage: &waE2E.ImageMessage{ViewOnce: &voFlag}})
+	if GetCachedViewOnce("flag") == nil {
+		t.Fatal("mídia com flag viewOnce deveria ser cacheada")
+	}
 	if GetCachedViewOnce("") != nil {
 		t.Fatal("id vazio não deve retornar nada")
 	}
@@ -121,7 +127,7 @@ func TestQuotedOrCachedViewOncePrefersCache(t *testing.T) {
 		},
 	}
 	// sem cache: usa a citada
-	if got := quotedOrCachedViewOnce(ctx); got != quoted {
+	if got, _ := quotedOrCachedViewOnce(ctx); got != quoted {
 		t.Fatal("sem cache deveria usar a mensagem citada")
 	}
 	// com cache: o cache tem prioridade (a citada do view-once costuma vir vazia)
@@ -129,8 +135,8 @@ func TestQuotedOrCachedViewOncePrefersCache(t *testing.T) {
 		ViewOnceMessageV2: &waE2E.FutureProofMessage{Message: viewOnceImg()},
 	}
 	CacheViewOnce("abc", cached)
-	got := quotedOrCachedViewOnce(ctx)
-	if got == nil || got.GetViewOnceMessageV2() == nil {
-		t.Fatalf("cache deveria ter prioridade sobre a citada, veio %#v", got)
+	got, fromCache := quotedOrCachedViewOnce(ctx)
+	if got == nil || got.GetViewOnceMessageV2() == nil || !fromCache {
+		t.Fatalf("cache deveria ter prioridade sobre a citada (fromCache=%v), veio %#v", fromCache, got)
 	}
 }
