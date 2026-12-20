@@ -195,7 +195,9 @@ func (c *Client) openAIChatWithImage(provider, baseURL, apiKey, model, systemPro
 	if err != nil {
 		return "", err
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 25*time.Second)
+	// Fallback providers should rescue a failed primary, not hold the user for
+	// another 25 seconds when a key/endpoint is unhealthy.
+	ctx, cancel := context.WithTimeout(context.Background(), 12*time.Second)
 	defer cancel()
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, bytes.NewReader(body))
 	if err != nil {
@@ -273,9 +275,16 @@ func (c *Client) callGeminiREST(payload map[string]any) (string, error) {
 	if err == nil && text != "" {
 		return text, nil
 	}
-	// Google Search grounding is model-dependent. If every model rejected the
-	// tools field, retry without it so the bot still answers from knowledge.
-	if _, hasTools := payload["tools"]; hasTools {
+	// Google Search grounding is model-dependent. Retry without it only when
+	// the API explicitly rejected the grounding/tool field; other errors will
+	// not improve by replaying the same request.
+	lowerErr := ""
+	if err != nil {
+		lowerErr = strings.ToLower(err.Error())
+	}
+	groundingRejected := strings.Contains(lowerErr, "http 400") &&
+		(strings.Contains(lowerErr, "tool") || strings.Contains(lowerErr, "google_search") || strings.Contains(lowerErr, "grounding"))
+	if _, hasTools := payload["tools"]; hasTools && groundingRejected {
 		plain := make(map[string]any, len(payload))
 		for k, v := range payload {
 			if k != "tools" {
@@ -300,52 +309,53 @@ func (c *Client) callGeminiModels(payload map[string]any) (string, error) {
 		return "", err
 	}
 
-	// Hard ceiling for the whole fallback chain. Without it, 5 models x 2
-	// attempts x 20s could leave a user waiting well over a minute. On budget
-	// exhaustion we bail to the static fallback instead of stalling forever.
-	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	// Bound both the whole fallback chain and each model attempt. A 429 or a
+	// payload/auth error is account/request-wide, so trying more model names
+	// cannot help and only makes the user wait longer.
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
 
 	var lastErr error
 	for _, model := range lunarModels {
-		if ctx.Err() != nil {
-			lastErr = ctx.Err()
+		if err := ctx.Err(); err != nil {
+			lastErr = err
 			logger.Yellow("[Lunar Model] orçamento de tempo esgotado, abortando cadeia")
 			break
 		}
 		endpoint := fmt.Sprintf("https://generativelanguage.googleapis.com/v1beta/models/%s:generateContent?key=%s", model, url.QueryEscape(c.cfg.GeminiAPIKey))
-		var respBytes []byte
-		var status int
-		for attempt := 0; attempt < 2; attempt++ {
-			req, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, bytes.NewReader(raw))
-			if err != nil {
-				lastErr = err
-				break
-			}
-			req.Header.Set("Content-Type", "application/json")
-			resp, err := personaHTTP.Do(req)
-			if err != nil {
-				lastErr = err
-				break
-			}
-			respBytes, err = io.ReadAll(io.LimitReader(resp.Body, 2<<20))
-			status = resp.StatusCode
-			resp.Body.Close()
-			if err != nil {
-				lastErr = err
-				break
-			}
-			if status == http.StatusServiceUnavailable && attempt == 0 {
-				time.Sleep(800 * time.Millisecond)
-				continue
-			}
-			break
+		requestCtx, cancelRequest := context.WithTimeout(ctx, 10*time.Second)
+		req, err := http.NewRequestWithContext(requestCtx, http.MethodPost, endpoint, bytes.NewReader(raw))
+		if err != nil {
+			cancelRequest()
+			lastErr = err
+			continue
+		}
+		req.Header.Set("Content-Type", "application/json")
+		started := time.Now()
+		resp, err := personaHTTP.Do(req)
+		if err != nil {
+			cancelRequest()
+			lastErr = err
+			logger.Yellow("[Lunar Model] %s request failed after %s: %v", model, time.Since(started), err)
+			continue
+		}
+		respBytes, readErr := io.ReadAll(io.LimitReader(resp.Body, 2<<20))
+		status := resp.StatusCode
+		resp.Body.Close()
+		cancelRequest()
+		if readErr != nil {
+			lastErr = readErr
+			continue
 		}
 		if status != http.StatusOK {
-			if status != 0 {
-				lastErr = fmt.Errorf("%s HTTP %d: %s", model, status, string(respBytes[:min(len(respBytes), 180)]))
-				logger.Yellow("[Lunar Model] %v", lastErr)
+			lastErr = fmt.Errorf("%s HTTP %d: %s", model, status, string(respBytes[:min(len(respBytes), 180)]))
+			logger.Yellow("[Lunar Model] %v", lastErr)
+			if status == http.StatusBadRequest || status == http.StatusUnauthorized ||
+				status == http.StatusForbidden || status == http.StatusTooManyRequests {
+				return "", lastErr
 			}
+			// 404/5xx are often model-specific or transient; move to the next
+			// candidate immediately instead of retrying this one after a sleep.
 			continue
 		}
 
@@ -376,11 +386,12 @@ func (c *Client) callGeminiModels(payload map[string]any) (string, error) {
 			if p.Thought {
 				continue
 			}
-			if t := strings.TrimSpace(p.Text); t != "" {
-				textParts = append(textParts, t)
+			if text := strings.TrimSpace(p.Text); text != "" {
+				textParts = append(textParts, text)
 			}
 		}
 		if text := strings.Join(textParts, " "); text != "" {
+			logger.Cyan("[Perf] Gemini %s respondeu em %s", model, time.Since(started))
 			return text, nil
 		}
 	}
@@ -391,7 +402,7 @@ func (c *Client) callGeminiModels(payload map[string]any) (string, error) {
 }
 
 // tavilySearch queries Tavily and returns compact snippets for prompt context.
-func (c *Client) tavilySearch(query string) (string, error) {
+func (c *Client) tavilySearch(ctx context.Context, query string) (string, error) {
 	apiKey := c.cfg.TavilyAPIKey
 	if apiKey == "" || strings.TrimSpace(query) == "" {
 		return "", fmt.Errorf("tavily: missing key or query")
@@ -400,12 +411,10 @@ func (c *Client) tavilySearch(query string) (string, error) {
 		"api_key":        apiKey,
 		"query":          query,
 		"search_depth":   "basic",
-		"max_results":    5,
+		"max_results":    3,
 		"include_answer": true,
 		"topic":          "general",
 	})
-	ctx, cancel := context.WithTimeout(context.Background(), 12*time.Second)
-	defer cancel()
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, "https://api.tavily.com/search", bytes.NewReader(body))
 	if err != nil {
 		return "", err
@@ -450,14 +459,12 @@ func (c *Client) tavilySearch(query string) (string, error) {
 }
 
 // serperSearch queries Google through Serper and returns compact snippets.
-func (c *Client) serperSearch(query string) (string, error) {
+func (c *Client) serperSearch(ctx context.Context, query string) (string, error) {
 	apiKey := c.cfg.SerperAPIKey
 	if apiKey == "" || strings.TrimSpace(query) == "" {
 		return "", fmt.Errorf("serper: missing key or query")
 	}
-	body, _ := json.Marshal(map[string]any{"q": query, "num": 5})
-	ctx, cancel := context.WithTimeout(context.Background(), 12*time.Second)
-	defer cancel()
+	body, _ := json.Marshal(map[string]any{"q": query, "num": 3})
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, "https://google.serper.dev/search", bytes.NewReader(body))
 	if err != nil {
 		return "", err
@@ -506,26 +513,19 @@ func (c *Client) serperSearch(query string) (string, error) {
 	return strings.TrimSpace(sb.String()), nil
 }
 
-// searchCueRE covers factual, current and how-to language across common topics.
-// A question mark also triggers search, so the list is not the only path in.
-var searchCueRE = regexp.MustCompile(`(?i)\b(` +
-	`o que|quem|como|quando|onde|por que|porque|qual|quais|quanto|quantos|quantas|qual[eé]|` +
-	`not[ií]cia|noticias|novidade|lan[cç]amento|lançamento|lan[cç]ado|estreiou|estreia|` +
-	`pre[cç]o|valor|cota[cç][aã]o|cambio|câmbio|d[oó]lar|euro|bitcoin|cripto|a[cç][aã]o|ação|bolsa|ibovespa|imposto|sal[aá]rio|` +
-	`resultado|placar|jogo|partida|futebol|gols?|ao vivo|campeonato|classifica[cç][aã]o|tabela|score|time|sele[cç][aã]o|champions|libertadores|copa|` +
-	`tempo|clima|chuva|temperatura|previs[aã]o|forecast|` +
-	`hoje|agora|atual|recente|ontem|amanh[aã]|semana|m[eê]s|ano|202[0-9]|` +
-	`busca|pesquisa|google|internet|site|p[aá]gina|link|endere[cç]o|url|` +
-	`receita|ingrediente|como fazer|como se faz|passo a passo|tutorial|dica|` +
-	`lei|regra|norma|direito|processo|documento|contrato|` +
-	`sa[uú]de|doen[cç]a|sintoma|rem[eé]dio|medicamento|vacina|` +
-	`cidade|pa[ií]s|estado|capital|popula[cç][aã]o|dist[aâ]ncia|rota|mapa|` +
-	`filme|s[eé]rie|m[uú]sica|album|` +
-	`[aá]lbum|artista|banda|jogo|lan[cç]amento|` +
-	`traduz|tradu[cç][aã]o|significa|significado|sin[oô]nimo|` +
-	`noticia|fato|dado|estat[ií]stica|dados|pesquisa|relat[oó]rio|` +
-	`quem ganhou|quem[eé]|o que e|o que é|pra que serve|para que serve|como funciona|` +
-	`aconteceu|ocorreu|noticiado|confirmado|oficial|fontes?)\b`)
+// Search only when the answer is likely to be live, changeable, or explicitly
+// requested from the web. A bare question mark or generic "como/qual" used to
+// trigger several network searches for recipes, definitions, and small talk.
+var explicitSearchRE = regexp.MustCompile(`(?i)\b(busca|buscar|busque|pesquisa|pesquisar|pesquise|procura|procurar|procure|` +
+	`pesquisa na internet|na internet|google|fontes?|cite fontes?|links?|urls?)\b`)
+var changingFactRE = regexp.MustCompile(`(?i)\b(pre[cç]o|valor|custa|quanto sai|quanto vale|cota[cç][aã]o|c[aâ]mbio|` +
+	`d[oó]lar|euro|bitcoin|cripto|bolsa|ibovespa|selic|gasolina|sal[aá]rio m[ií]nimo|juros|` +
+	`placar|resultado|quem ganhou|quem venceu|partida|futebol|gols?|campeonato|classifica[cç][aã]o|tabela|score|` +
+	`previs[aã]o|clima|chuva|temperatura|not[ií]cia|novidade|lan[cç]amento|estreia|` +
+	`popula[cç][aã]o|habitantes|presidente|governador|prefeito|primeiro-ministro|elei[cç][aã]o|` +
+	`sintoma|rem[eé]dio|medicamento|vacina|lei|norma|regra atual|ao vivo)\b`)
+var freshnessCueRE = regexp.MustCompile(`(?i)\b(hoje|agora|atual|atualmente|atualizado|recente|ontem|amanh[aã]|` +
+	`ultim[oa]s?|pr[oó]xim[oa]s?|ao vivo|20[2-9][0-9])\b`)
 
 // smallTalkRE is the short list of messages that must never hit a search API.
 var smallTalkRE = regexp.MustCompile(`(?i)^\s*(?:@\S+\s*)*(?:lunar\s+)?` +
@@ -543,14 +543,18 @@ func needsWebSearch(body string) bool {
 	if strings.HasPrefix(trimmed, "(") {
 		return false
 	}
-	hasQuestion := strings.Contains(trimmed, "?")
 	cleaned := strings.TrimSpace(lunarMentionRE.ReplaceAllString(atMentionRE.ReplaceAllString(trimmed, " "), " "))
 	cleaned = strings.Trim(cleaned, " \t\r\n,:;-.@")
 	if cleaned == "" || smallTalkRE.MatchString(cleaned) {
 		return false
 	}
 	lower := strings.ToLower(cleaned)
-	return hasQuestion || searchCueRE.MatchString(lower)
+	if explicitSearchRE.MatchString(lower) || changingFactRE.MatchString(lower) {
+		return true
+	}
+	// A generic time word should only trigger a search when the user is asking
+	// a question; "tô cansado hoje" is not a request for live information.
+	return strings.Contains(cleaned, "?") && freshnessCueRE.MatchString(lower)
 }
 
 func lunarFallbackReply(senderName, body string, isDono bool, ownerName string, hasMedia bool) string {

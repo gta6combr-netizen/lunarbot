@@ -114,6 +114,61 @@ func TestNaturalCommands(t *testing.T) {
 	}
 }
 
+func TestCommandCatalogIncludesMetadataAndPermissions(t *testing.T) {
+	reg := commands.NewRegistry()
+	reg.Register(&commands.Command{
+		Name:         "silenciar",
+		Aliases:      []string{"mute"},
+		Category:     "admin",
+		Description:  "Silencia um membro do grupo",
+		Usage:        ".silenciar @pessoa",
+		Admin:        true,
+		NeedBotAdmin: true,
+		OnlyGroup:    true,
+	})
+	c := &Client{registry: reg}
+	catalog := c.commandCatalog()
+	for _, part := range []string{
+		".silenciar", "aliases: .mute", "categoria: admin", "Silencia um membro do grupo",
+		"uso: .silenciar @pessoa", "acesso: admin do grupo, bot precisa ser admin, somente grupo",
+	} {
+		if !strings.Contains(catalog, part) {
+			t.Errorf("command catalog missing %q: %s", part, catalog)
+		}
+	}
+}
+
+func TestCommandCatalogCarriesCurrentAccessProfile(t *testing.T) {
+	reg := commands.NewRegistry()
+	reg.Register(&commands.Command{Name: "abrir", Description: "Abre o grupo"})
+	c := &Client{registry: reg}
+	profile := lunarAccessProfile(false, true, true, false, true)
+	if !strings.Contains(profile, "chat: grupo") || !strings.Contains(profile, "falante: administrador do grupo") ||
+		!strings.Contains(profile, "premium: sim") || !strings.Contains(profile, "bot: não é administrador do grupo") {
+		t.Fatalf("unexpected access profile: %q", profile)
+	}
+	if got := c.commandCatalogForUser(profile); !strings.Contains(got, "PERFIL DO FALANTE: "+profile) || !strings.Contains(got, ".abrir") {
+		t.Fatalf("catalog should include both current permissions and commands: %q", got)
+	}
+}
+
+func TestSelectRelevantMemories(t *testing.T) {
+	facts := []string{
+		"mora em Campos dos Goytacazes",
+		"gosta de música sertaneja",
+		"aniversário em maio",
+		"joga futebol aos domingos",
+	}
+	got := selectRelevantMemories(facts, "qual música você gosta?", 3)
+	if len(got) != 3 || !strings.Contains(strings.ToLower(got[0]), "música") {
+		t.Fatalf("query-relevant memories = %v, want music fact first and 3 facts total", got)
+	}
+	recent := selectRelevantMemories(facts, "", 2)
+	if len(recent) != 2 || recent[0] != facts[0] || recent[1] != facts[1] {
+		t.Fatalf("without matching terms, keep the most recent memories: %v", recent)
+	}
+}
+
 func TestGroundingPayloadAndFallback(t *testing.T) {
 	c := &Client{}
 	payload := map[string]any{
@@ -167,6 +222,21 @@ func TestAdaptivePersonaPrompt(t *testing.T) {
 	owner := buildLunarSystemPrompt("LCSX", true, nil, nil, "")
 	if !strings.Contains(owner, "É O SEU DONO") {
 		t.Error("owner prompt must mark sender as owner")
+	}
+}
+
+func TestPersonaPromptAnswersSubstantiveQuestionsAndUsesCatalogCarefully(t *testing.T) {
+	prompt := buildLunarSystemPrompt("LCSX", false, nil, nil, ".ping — verifica conexão")
+	for _, phrase := range []string{
+		"responda de forma direta e completa",
+		"informação suficiente",
+		"fonte da verdade sobre todas as funções",
+		"nome canônico",
+		"pergunte antes em vez de adivinhar",
+	} {
+		if !strings.Contains(prompt, phrase) {
+			t.Errorf("persona prompt missing useful-answer/command rule %q", phrase)
+		}
 	}
 }
 
@@ -510,18 +580,20 @@ func TestNeedsWebSearch(t *testing.T) {
 		"previsão do tempo em São Paulo",
 		"quantos habitantes tem o Brasil",
 		"quem ganhou a libertadores",
-		"como faço um bolo de chocolate",
-		"qual o significado de saudade",
-		"cotação do dólar hoje",
+		"cotação do dólar",
 		"tem alguma novidade sobre o iPhone",
-		"receita de strogonoff",
-		"confirma isso aí?",
+		"pesquise o significado de saudade na internet",
 	} {
 		if !needsWebSearch(s) {
 			t.Errorf("expected web search for %q", s)
 		}
 	}
-	for _, s := range []string{"oi", "boa noite", "kkkk", "vazaabetes", "", "@Lunar oi", "Lunar bom dia", "obrigado!", "tudo bem?", "como vai?"} {
+	for _, s := range []string{
+		"oi", "boa noite", "kkkk", "vazaabetes", "", "@Lunar oi", "Lunar bom dia",
+		"obrigado!", "tudo bem?", "como vai?", "Lunar tô cansado hoje",
+		"como faço um bolo de chocolate", "qual o significado de saudade", "receita de strogonoff",
+		"confirma isso aí?", "como faço para abrir uma empresa?",
+	} {
 		if needsWebSearch(s) {
 			t.Errorf("did not expect web search for %q", s)
 		}

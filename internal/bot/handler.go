@@ -800,7 +800,7 @@ func (c *Client) handleMessage(evt *events.Message) {
 				c.clearRepeat(chat.String(), permSender.String())
 				return
 			}
-			if aiCmd, aiArgs, aiQ := c.replyAsLunar(evt, evt.Info.PushName, body, isDono); aiCmd != "" {
+			if aiCmd, aiArgs, aiQ := c.replyAsLunar(evt, evt.Info.PushName, body, isDono, isAdmin, isVip, isBotAdmin, isGroup); aiCmd != "" {
 				if cmd := c.registry.Get(aiCmd); cmd != nil {
 					if cmd.Name == "ban" || cmd.Name == "kick" {
 						logger.Yellow("[Lunar CMD] %s bloqueado pela política da IA (sem ban automático)", cmd.Name)
