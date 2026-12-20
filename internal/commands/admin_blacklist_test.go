@@ -72,7 +72,7 @@ func TestBlacklistAddStopsIfBlacklistCannotBeSaved(t *testing.T) {
 	if bot.removeCalls != 0 {
 		t.Fatalf("removal called %d times after database write failed, want 0", bot.removeCalls)
 	}
-	if !strings.Contains(bot.sentText, "não consegui salvar") || !strings.Contains(bot.sentText, "não tentei removê-lo") {
+	if !strings.Contains(bot.sentText, "Não consegui salvar") || !strings.Contains(bot.sentText, "não tentei removê-lo") {
 		t.Fatalf("unexpected response after database failure: %q", bot.sentText)
 	}
 }
