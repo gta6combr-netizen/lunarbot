@@ -112,7 +112,6 @@ func TestQuotedOrCachedViewOncePrefersCache(t *testing.T) {
 	ctx := &Context{
 		Message: &waE2E.Message{
 			ExtendedTextMessage: &waE2E.ExtendedTextMessage{
-				Text: ".",
 				ContextInfo: &waE2E.ContextInfo{
 					StanzaID:      "abc",
 					QuotedMessage: quoted,
