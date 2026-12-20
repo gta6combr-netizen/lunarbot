@@ -5,8 +5,14 @@ import (
 	"context"
 	"encoding/base64"
 	"fmt"
+	"github.com/coder/websocket"
+	"github.com/coder/websocket/wsjson"
+	"go.mau.fi/whatsmeow/proto/waE2E"
+	"go.mau.fi/whatsmeow/types"
+	"go.mau.fi/whatsmeow/types/events"
 	"net/http"
 	"net/url"
+	"nyxbot-go/internal/logger"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -14,12 +20,6 @@ import (
 	"strings"
 	"time"
 	"unicode"
-	"nyxbot-go/internal/logger"
-	"github.com/coder/websocket"
-	"github.com/coder/websocket/wsjson"
-	"go.mau.fi/whatsmeow/proto/waE2E"
-	"go.mau.fi/whatsmeow/types"
-	"go.mau.fi/whatsmeow/types/events"
 )
 
 // Matches "lunar", "lu0ar", "lun4r", "lvnar", "lunarbot", "lunar bot", etc.

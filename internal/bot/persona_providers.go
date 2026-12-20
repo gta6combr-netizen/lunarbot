@@ -12,10 +12,10 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"nyxbot-go/internal/logger"
 	"regexp"
 	"strings"
 	"time"
-	"nyxbot-go/internal/logger"
 )
 
 func (c *Client) AskGeminiWithMedia(prompt string, media []byte, mime string) (string, error) {

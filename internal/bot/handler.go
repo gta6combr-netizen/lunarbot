@@ -652,45 +652,45 @@ func (c *Client) handleMessage(evt *events.Message) {
 			r := []rune(trimmed)[0]
 			if (r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z') {
 				if c.isLunarTriggered(evt, body) {
-			if idx := strings.Index(strings.ToLower(body), "forca tema "); idx >= 0 {
-				tema := strings.TrimSpace(body[idx+len("forca tema "):])
-				if tema != "" {
-					if cmd := c.registry.Get("forca"); cmd != nil {
-						c.executeCommand(env, cmd, "forca", []string{"tema", tema}, "tema "+tema, body)
-						return
+					if idx := strings.Index(strings.ToLower(body), "forca tema "); idx >= 0 {
+						tema := strings.TrimSpace(body[idx+len("forca tema "):])
+						if tema != "" {
+							if cmd := c.registry.Get("forca"); cmd != nil {
+								c.executeCommand(env, cmd, "forca", []string{"tema", tema}, "tema "+tema, body)
+								return
+							}
+						}
 					}
-				}
-			}
-			if gameCmd := map[string]string{
-				"forca": "forca", "velha": "velha", "jogo da velha": "velha",
-				"minado": "minado", "campo minado": "minado", "gartic": "gartic",
-				"akinator": "akinator", "jokenpo": "jokenpo", "anagrama": "anagrama",
-				"quiz": "quiz", "mathquiz": "mathquiz", "adivinha": "adivinha",
-				"memoria": "memoria", "slot": "slot", "dado": "dado", "moeda": "moeda",
-			}[strings.ToLower(strings.TrimSpace(body))]; gameCmd != "" {
-				if cmd := c.registry.Get(gameCmd); cmd != nil {
-					c.executeCommand(env, cmd, gameCmd, nil, "", body)
-					return
-				}
-			}
-			if containsAny(strings.ToLower(body), "terminar a partida", "encerrar a partida", "encerrar forca", "terminar forca", "parar forca", "parar a forca", "cancelar forca", "fechar forca") {
-				if cmd := c.registry.Get("forca"); cmd != nil {
-					c.executeCommand(env, cmd, "forca", []string{"encerrar"}, "encerrar", body)
-					return
-				}
-			}
-			if containsAny(strings.ToLower(body), "dar uma dica", "me da uma dica", "me dá uma dica", "uma dica", "manda uma dica", "quero dica", "me ajuda") {
-				if cmd := c.registry.Get("forca"); cmd != nil {
-					c.executeCommand(env, cmd, "forca", []string{"dica"}, "dica", body)
-					return
-				}
-			}
-			if containsAny(strings.ToLower(body), "dar a resposta", "qual a resposta", "qual é a resposta", "revelar palavra", "qual a palavra", "desisto", "fala a palavra") {
-				if cmd := c.registry.Get("forca"); cmd != nil {
-					c.executeCommand(env, cmd, "forca", []string{"resposta"}, "resposta", body)
-					return
-				}
-			}
+					if gameCmd := map[string]string{
+						"forca": "forca", "velha": "velha", "jogo da velha": "velha",
+						"minado": "minado", "campo minado": "minado", "gartic": "gartic",
+						"akinator": "akinator", "jokenpo": "jokenpo", "anagrama": "anagrama",
+						"quiz": "quiz", "mathquiz": "mathquiz", "adivinha": "adivinha",
+						"memoria": "memoria", "slot": "slot", "dado": "dado", "moeda": "moeda",
+					}[strings.ToLower(strings.TrimSpace(body))]; gameCmd != "" {
+						if cmd := c.registry.Get(gameCmd); cmd != nil {
+							c.executeCommand(env, cmd, gameCmd, nil, "", body)
+							return
+						}
+					}
+					if containsAny(strings.ToLower(body), "terminar a partida", "encerrar a partida", "encerrar forca", "terminar forca", "parar forca", "parar a forca", "cancelar forca", "fechar forca") {
+						if cmd := c.registry.Get("forca"); cmd != nil {
+							c.executeCommand(env, cmd, "forca", []string{"encerrar"}, "encerrar", body)
+							return
+						}
+					}
+					if containsAny(strings.ToLower(body), "dar uma dica", "me da uma dica", "me dá uma dica", "uma dica", "manda uma dica", "quero dica", "me ajuda") {
+						if cmd := c.registry.Get("forca"); cmd != nil {
+							c.executeCommand(env, cmd, "forca", []string{"dica"}, "dica", body)
+							return
+						}
+					}
+					if containsAny(strings.ToLower(body), "dar a resposta", "qual a resposta", "qual é a resposta", "revelar palavra", "qual a palavra", "desisto", "fala a palavra") {
+						if cmd := c.registry.Get("forca"); cmd != nil {
+							c.executeCommand(env, cmd, "forca", []string{"resposta"}, "resposta", body)
+							return
+						}
+					}
 					if cmd := c.registry.Get("forca"); cmd != nil {
 						c.executeCommand(env, cmd, "forca", []string{trimmed}, trimmed, body)
 						return

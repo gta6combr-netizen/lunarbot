@@ -3,13 +3,13 @@ package db
 import (
 	"database/sql"
 	"fmt"
+	_ "github.com/jackc/pgx/v5/stdlib"
+	_ "modernc.org/sqlite"
 	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
 	"sync"
-	_ "github.com/jackc/pgx/v5/stdlib"
-	_ "modernc.org/sqlite"
 )
 
 type User struct {

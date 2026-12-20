@@ -2,19 +2,19 @@ package commands
 
 import (
 	"bytes"
-	"image"
-	"image/color"
-	"image/draw"
-	"image/png"
-	"math"
-	"strings"
-	"unicode"
 	"golang.org/x/image/font"
 	"golang.org/x/image/font/gofont/gobold"
 	"golang.org/x/image/font/gofont/goregular"
 	"golang.org/x/image/font/opentype"
 	"golang.org/x/image/math/fixed"
+	"image"
+	"image/color"
+	"image/draw"
 	_ "image/jpeg"
+	"image/png"
+	"math"
+	"strings"
+	"unicode"
 )
 
 var (

@@ -4,6 +4,10 @@ import (
 	"bytes"
 	"context"
 	"fmt"
+	"go.mau.fi/whatsmeow"
+	"go.mau.fi/whatsmeow/types"
+	"golang.org/x/image/font"
+	"golang.org/x/image/font/opentype"
 	"image"
 	"image/color"
 	"image/draw"
@@ -13,10 +17,6 @@ import (
 	"strings"
 	"time"
 	"unicode"
-	"go.mau.fi/whatsmeow"
-	"go.mau.fi/whatsmeow/types"
-	"golang.org/x/image/font"
-	"golang.org/x/image/font/opentype"
 )
 
 func renderGameCard(tag, title string, bodyLines []string, accent color.RGBA) ([]byte, error) {
