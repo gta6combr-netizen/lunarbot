@@ -181,12 +181,27 @@ func TestSelectRelevantMemories(t *testing.T) {
 		"joga futebol aos domingos",
 	}
 	got := selectRelevantMemories(facts, "qual música você gosta?", 3)
-	if len(got) != 3 || !strings.Contains(strings.ToLower(got[0]), "música") {
-		t.Fatalf("query-relevant memories = %v, want music fact first and 3 facts total", got)
+	if len(got) != 1 || !strings.Contains(strings.ToLower(got[0]), "música") {
+		t.Fatalf("query-relevant memories = %v, want only the matching music fact", got)
 	}
-	recent := selectRelevantMemories(facts, "", 2)
-	if len(recent) != 2 || recent[0] != facts[0] || recent[1] != facts[1] {
-		t.Fatalf("without matching terms, keep the most recent memories: %v", recent)
+	for _, unrelatedQuery := range []string{"qual modelo de computador?", "", "oi"} {
+		if unrelated := selectRelevantMemories(facts, unrelatedQuery, 2); len(unrelated) != 0 {
+			t.Errorf("unrelated query %q received irrelevant memories: %v", unrelatedQuery, unrelated)
+		}
+	}
+}
+
+func TestMemoryFactsMustBeLiteralExcerptsOfCurrentMessage(t *testing.T) {
+	message := "Meu nome é Lucas e eu gosto muito de café!"
+	for _, fact := range []string{"Meu nome é Lucas", "gosto muito de café"} {
+		if !memoryFactGroundedInMessage(fact, message) {
+			t.Errorf("literal excerpt %q should be accepted", fact)
+		}
+	}
+	for _, fact := range []string{"Lucas mora em Campos", "Lucas gosta de futebol", "Lucas"} {
+		if memoryFactGroundedInMessage(fact, message) {
+			t.Errorf("unsupported or too-short fact %q must not be saved", fact)
+		}
 	}
 }
 
@@ -590,6 +605,40 @@ func TestNoDivaOrKkkSpamInPrompt(t *testing.T) {
 		if !strings.Contains(prompt, phrase) {
 			t.Errorf("prompt missing anti-diva rule %q", phrase)
 		}
+	}
+}
+
+func TestSearchAnswersRequireEvidence(t *testing.T) {
+	cases := []struct {
+		name            string
+		searchRequested bool
+		externalResults bool
+		geminiGrounded  bool
+		want            bool
+	}{
+		{name: "ordinary chat does not require search", want: true},
+		{name: "external snippets are evidence", searchRequested: true, externalResults: true, want: true},
+		{name: "Gemini grounding is evidence", searchRequested: true, geminiGrounded: true, want: true},
+		{name: "no source means fail closed", searchRequested: true, want: false},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := hasSearchEvidence(tc.searchRequested, tc.externalResults, tc.geminiGrounded); got != tc.want {
+				t.Fatalf("hasSearchEvidence(%t, %t, %t) = %t, want %t", tc.searchRequested, tc.externalResults, tc.geminiGrounded, got, tc.want)
+			}
+		})
+	}
+}
+
+func TestGeminiGroundingRequiresSourceChunks(t *testing.T) {
+	if geminiHasGroundingSources(nil) {
+		t.Fatal("missing grounding metadata must not count as evidence")
+	}
+	if geminiHasGroundingSources(&geminiGroundingMetadata{}) {
+		t.Fatal("empty grounding metadata must not count as evidence")
+	}
+	if !geminiHasGroundingSources(&geminiGroundingMetadata{GroundingChunks: []any{map[string]any{"web": "source"}}}) {
+		t.Fatal("a response with a grounding source chunk should count as evidence")
 	}
 }
 

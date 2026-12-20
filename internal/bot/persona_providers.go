@@ -263,17 +263,22 @@ func isQuotaError(err error) bool {
 }
 
 func (c *Client) callGeminiREST(payload map[string]any) (string, error) {
+	text, _, err := c.callGeminiRESTWithGrounding(payload)
+	return text, err
+}
+
+func (c *Client) callGeminiRESTWithGrounding(payload map[string]any) (string, bool, error) {
 	if c.geminiBlocked() {
-		return "", fmt.Errorf("gemini quota cooldown active (429)")
+		return "", false, fmt.Errorf("gemini quota cooldown active (429)")
 	}
-	text, err := c.callGeminiModels(payload)
+	text, grounded, err := c.callGeminiModels(payload)
 	if isQuotaError(err) {
 		c.blockGemini()
 		logger.Yellow("[Lunar Model] quota exhausted, skipping Gemini for %s", geminiCooldown)
-		return "", err
+		return "", false, err
 	}
 	if err == nil && text != "" {
-		return text, nil
+		return text, grounded, nil
 	}
 	// Google Search grounding is model-dependent. Retry without it only when
 	// the API explicitly rejected the grounding/tool field; other errors will
@@ -291,22 +296,30 @@ func (c *Client) callGeminiREST(payload map[string]any) (string, error) {
 				plain[k] = v
 			}
 		}
-		if plainText, plainErr := c.callGeminiModels(plain); plainErr == nil && plainText != "" {
-			logger.Yellow("[Lunar Search] grounding unavailable, replied without it")
-			logger.Green("[Lunar Reply] provider=gemini (no grounding)")
-			return plainText, nil
+		if plainText, plainGrounded, plainErr := c.callGeminiModels(plain); plainErr == nil && plainText != "" {
+			logger.Yellow("[Lunar Search] grounding unsupported by model; caller must validate result")
+			logger.Cyan("[Lunar Model] provider=gemini (ungrounded retry)")
+			return plainText, plainGrounded, nil
 		}
 	}
 	if err == nil {
 		err = fmt.Errorf("empty gemini response")
 	}
-	return "", err
+	return "", false, err
 }
 
-func (c *Client) callGeminiModels(payload map[string]any) (string, error) {
+type geminiGroundingMetadata struct {
+	GroundingChunks []any `json:"groundingChunks"`
+}
+
+func geminiHasGroundingSources(metadata *geminiGroundingMetadata) bool {
+	return metadata != nil && len(metadata.GroundingChunks) > 0
+}
+
+func (c *Client) callGeminiModels(payload map[string]any) (string, bool, error) {
 	raw, err := json.Marshal(payload)
 	if err != nil {
-		return "", err
+		return "", false, err
 	}
 
 	// Bound both the whole fallback chain and each model attempt. A 429 or a
@@ -352,7 +365,7 @@ func (c *Client) callGeminiModels(payload map[string]any) (string, error) {
 			logger.Yellow("[Lunar Model] %v", lastErr)
 			if status == http.StatusBadRequest || status == http.StatusUnauthorized ||
 				status == http.StatusForbidden || status == http.StatusTooManyRequests {
-				return "", lastErr
+				return "", false, lastErr
 			}
 			// 404/5xx are often model-specific or transient; move to the next
 			// candidate immediately instead of retrying this one after a sleep.
@@ -367,6 +380,7 @@ func (c *Client) callGeminiModels(payload map[string]any) (string, error) {
 						Thought bool   `json:"thought"`
 					} `json:"parts"`
 				} `json:"content"`
+				GroundingMetadata *geminiGroundingMetadata `json:"groundingMetadata"`
 			} `json:"candidates"`
 		}
 		if err := json.Unmarshal(respBytes, &parsed); err != nil {
@@ -391,14 +405,20 @@ func (c *Client) callGeminiModels(payload map[string]any) (string, error) {
 			}
 		}
 		if text := strings.Join(textParts, " "); text != "" {
-			logger.Cyan("[Perf] Gemini %s respondeu em %s", model, time.Since(started))
-			return text, nil
+			grounded := geminiHasGroundingSources(parsed.Candidates[0].GroundingMetadata)
+			if _, searchRequested := payload["tools"]; searchRequested && !grounded {
+				lastErr = fmt.Errorf("%s returned no grounding sources", model)
+				logger.Yellow("[Lunar Search] %s returned text without source chunks; trying next model", model)
+				continue
+			}
+			logger.Cyan("[Perf] Gemini %s respondeu em %s (grounded=%t)", model, time.Since(started), grounded)
+			return text, grounded, nil
 		}
 	}
 	if lastErr == nil {
 		lastErr = fmt.Errorf("empty gemini response")
 	}
-	return "", lastErr
+	return "", false, lastErr
 }
 
 // tavilySearch queries Tavily and returns compact snippets for prompt context.
@@ -555,6 +575,12 @@ func needsWebSearch(body string) bool {
 	// A generic time word should only trigger a search when the user is asking
 	// a question; "tô cansado hoje" is not a request for live information.
 	return strings.Contains(cleaned, "?") && freshnessCueRE.MatchString(lower)
+}
+
+// hasSearchEvidence prevents fallback models from answering time-sensitive
+// questions unless a real search source or Gemini grounding was returned.
+func hasSearchEvidence(searchRequested, externalResults, geminiGrounded bool) bool {
+	return !searchRequested || externalResults || geminiGrounded
 }
 
 func lunarFallbackReply(senderName, body string, isDono bool, ownerName string, hasMedia bool) string {
