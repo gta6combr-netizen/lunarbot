@@ -128,7 +128,7 @@ func registerAdmin(r *Registry) {
 
 	r.Register(&Command{
 		Name: "ban", Aliases: []string{"kick", "expulsar"}, Category: "admin",
-		Admin: true,
+		Admin:       true,
 		Description: "Remove um membro do grupo (o bot precisa ser admin); no PV, só o dono usa .ban <JID-do-grupo> <número-ou-JID-exato-do-alvo> e o bot também precisa ser admin no destino",
 		Usage:       ".ban <menção|número> (no grupo) | .ban <JID-do-grupo> <número-ou-JID-do-alvo> (no PV do dono)",
 		Execute: func(ctx *Context) error {
