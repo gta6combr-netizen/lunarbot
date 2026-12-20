@@ -334,16 +334,37 @@ func registerAdmin(r *Registry) {
 			if len(ctx.Args) > 0 {
 				sub = strings.ToLower(ctx.Args[0])
 			}
+			resolveBLTarget := func() types.JID {
+				if len(ctx.Args) > 1 {
+					rawNum := strings.Join(ctx.Args[1:], "")
+					var digits strings.Builder
+					for _, r := range rawNum {
+						if r >= '0' && r <= '9' {
+							digits.WriteRune(r)
+						}
+					}
+					if d := digits.String(); len(d) >= 10 {
+						if len(d) == 10 || len(d) == 11 {
+							d = "55" + d
+						}
+						return types.NewJID(d, types.DefaultUserServer)
+					}
+				}
+				return resolveTarget(ctx)
+			}
 			switch sub {
 			case "add":
-				target := resolveTarget(ctx)
+				target := resolveBLTarget()
 				if target.IsEmpty() {
 					return ctx.Reply("❗ Marque ou informe o número.")
+				}
+				if raw := ctx.Bot.Raw(); raw != nil && raw.Store != nil && raw.Store.ID != nil && target.User == raw.Store.ID.User {
+					return ctx.Reply("❗ Marque ou informe o número da pessoa (não posso me colocar na blacklist).")
 				}
 				_ = ctx.DB.AddBlacklist(ctx.From.String(), target.String(), "blacklist", ctx.Sender.String())
 				return ctx.Bot.SendText(ctx.From, fmt.Sprintf("⛔ %s adicionado à blacklist.", mentionTag(target)), target.String())
 			case "del", "rm", "remove":
-				target := resolveTarget(ctx)
+				target := resolveBLTarget()
 				if target.IsEmpty() {
 					return ctx.Reply("❗ Marque ou informe o número.")
 				}
