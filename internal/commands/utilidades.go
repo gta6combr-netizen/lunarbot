@@ -15,6 +15,8 @@ import (
 	"net"
 	"net/url"
 	"nyxbot-go/internal/db"
+	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"sync"
@@ -35,27 +37,101 @@ func randInt(min, max int) int {
 var (
 	viewOnceCacheMu sync.Mutex
 	viewOnceCache   = map[string]*waE2E.Message{}
+	viewOnceOrder   []string
+	viewOnceDir     string
 )
+
+const viewOnceCacheMax = 500
+
+// SetViewOnceDir enables on-disk persistence for the view-once cache so
+// .revela keeps working after restarts/deploys, and drops copies older
+// than 48h.
+func SetViewOnceDir(dir string) {
+	if dir == "" {
+		return
+	}
+	viewOnceDir = dir
+	_ = os.MkdirAll(dir, 0o755)
+	cutoff := time.Now().Add(-48 * time.Hour)
+	if entries, err := os.ReadDir(dir); err == nil {
+		for _, e := range entries {
+			if fi, err := e.Info(); err == nil && fi.ModTime().Before(cutoff) {
+				_ = os.Remove(filepath.Join(dir, e.Name()))
+			}
+		}
+	}
+}
 
 // CacheViewOnce stores incoming view-once messages by stanza ID so .revela can
 // download them even when WhatsApp strips URL/DirectPath from the quoted stub.
+// Only view-once messages that actually carry media are kept — common traffic
+// must not flood the cache — the oldest entry is evicted instead of wiping
+// everything, and the metadata is mirrored to disk to survive restarts.
 func CacheViewOnce(id string, msg *waE2E.Message) {
 	if id == "" || msg == nil {
 		return
 	}
-	viewOnceCacheMu.Lock()
-	if len(viewOnceCache) > 500 {
-		viewOnceCache = map[string]*waE2E.Message{}
+	inner, isViewOnce := unwrapViewOnceLayers(msg)
+	if !isViewOnce || !hasMedia(inner) {
+		return
 	}
-	viewOnceCache[id] = msg
-	viewOnceCacheMu.Unlock()
+	viewOnceCachePut(id, msg)
+	persistViewOnce(id, msg)
 }
 
-// GetCachedViewOnce returns a previously cached view-once message by stanza ID.
-func GetCachedViewOnce(id string) *waE2E.Message {
+func viewOnceCachePut(id string, msg *waE2E.Message) {
 	viewOnceCacheMu.Lock()
 	defer viewOnceCacheMu.Unlock()
-	return viewOnceCache[id]
+	if _, exists := viewOnceCache[id]; !exists {
+		viewOnceOrder = append(viewOnceOrder, id)
+	}
+	viewOnceCache[id] = msg
+	for len(viewOnceCache) > viewOnceCacheMax {
+		oldest := viewOnceOrder[0]
+		viewOnceOrder = viewOnceOrder[1:]
+		delete(viewOnceCache, oldest)
+	}
+}
+
+func persistViewOnce(id string, msg *waE2E.Message) {
+	if viewOnceDir == "" {
+		return
+	}
+	data, err := proto.Marshal(msg)
+	if err != nil {
+		return
+	}
+	tmp := filepath.Join(viewOnceDir, id+".tmp")
+	if err := os.WriteFile(tmp, data, 0o644); err == nil {
+		_ = os.Rename(tmp, filepath.Join(viewOnceDir, id+".bin"))
+	}
+}
+
+// GetCachedViewOnce returns a previously cached view-once message by stanza ID,
+// falling back to the on-disk copy after a restart/deploy.
+func GetCachedViewOnce(id string) *waE2E.Message {
+	if id == "" {
+		return nil
+	}
+	viewOnceCacheMu.Lock()
+	m := viewOnceCache[id]
+	viewOnceCacheMu.Unlock()
+	if m != nil {
+		return m
+	}
+	if viewOnceDir == "" {
+		return nil
+	}
+	data, err := os.ReadFile(filepath.Join(viewOnceDir, id+".bin"))
+	if err != nil {
+		return nil
+	}
+	var out waE2E.Message
+	if err := proto.Unmarshal(data, &out); err != nil {
+		return nil
+	}
+	viewOnceCachePut(id, &out)
+	return &out
 }
 
 var (
@@ -670,22 +746,9 @@ func registerUtilidades(r *Registry) {
 		Name: "revela", Aliases: []string{".", "salvarviewonce"}, Category: "utilidades",
 		Description: "Revela mídia de visualização única respondida",
 		Execute: func(ctx *Context) error {
-			qm := getQuotedMessage(ctx)
+			qm := quotedOrCachedViewOnce(ctx)
 			if qm == nil {
 				return ctx.Reply("❗ Responda uma mídia de visualização única.")
-			}
-			var stanzaID string
-			if ci := getContextInfo(ctx.Message); ci != nil {
-				stanzaID = ci.GetStanzaID()
-			} else if ctx.Message.EphemeralMessage != nil && ctx.Message.EphemeralMessage.Message != nil {
-				if ci := getContextInfo(ctx.Message.EphemeralMessage.Message); ci != nil {
-					stanzaID = ci.GetStanzaID()
-				}
-			}
-			if stanzaID != "" {
-				if cached := GetCachedViewOnce(stanzaID); cached != nil {
-					qm = cached
-				}
 			}
 			inner := unwrapViewOnce(qm)
 			if inner.ImageMessage != nil {
@@ -721,7 +784,7 @@ func registerUtilidades(r *Registry) {
 				}
 				return ctx.SendAudio(data, inner.AudioMessage.GetPTT())
 			}
-			return ctx.Reply("❗ A mensagem respondida não contém mídia.")
+			return ctx.Reply("❗ Mídia não encontrada. Se a foto chegou enquanto o bot estava offline ou reiniciando, ela não foi cacheada — envie novamente e use o comando na hora.")
 		},
 	})
 
@@ -1297,21 +1360,66 @@ func configClean(s string) string {
 	return cleanDigits(s)
 }
 
-func unwrapViewOnce(m *waE2E.Message) *waE2E.Message {
+// unwrapViewOnceLayers peels view-once/ephemeral/edited wrappers in whatever
+// order they arrive (e.g. viewOnceMessageV2 > ephemeralMessage > imageMessage,
+// which the old single-level unwrap missed) and reports whether a view-once
+// layer was present.
+func unwrapViewOnceLayers(m *waE2E.Message) (*waE2E.Message, bool) {
 	if m == nil {
-		return &waE2E.Message{}
+		return &waE2E.Message{}, false
 	}
-	if m.ViewOnceMessage != nil && m.ViewOnceMessage.Message != nil {
-		return m.ViewOnceMessage.Message
+	cur := m
+	found := false
+	for i := 0; i < 6; i++ {
+		var next *waE2E.Message
+		switch {
+		case cur.ViewOnceMessage != nil && cur.ViewOnceMessage.Message != nil:
+			next, found = cur.ViewOnceMessage.Message, true
+		case cur.ViewOnceMessageV2 != nil && cur.ViewOnceMessageV2.Message != nil:
+			next, found = cur.ViewOnceMessageV2.Message, true
+		case cur.ViewOnceMessageV2Extension != nil && cur.ViewOnceMessageV2Extension.Message != nil:
+			next, found = cur.ViewOnceMessageV2Extension.Message, true
+		case cur.EphemeralMessage != nil && cur.EphemeralMessage.Message != nil:
+			next = cur.EphemeralMessage.Message
+		case cur.EditedMessage != nil && cur.EditedMessage.Message != nil:
+			next = cur.EditedMessage.Message
+		case cur.DocumentWithCaptionMessage != nil && cur.DocumentWithCaptionMessage.Message != nil:
+			next = cur.DocumentWithCaptionMessage.Message
+		}
+		if next == nil || next == cur {
+			break
+		}
+		cur = next
 	}
-	if m.ViewOnceMessageV2 != nil && m.ViewOnceMessageV2.Message != nil {
-		return m.ViewOnceMessageV2.Message
+	return cur, found
+}
+
+func hasMedia(m *waE2E.Message) bool {
+	return m.GetImageMessage() != nil || m.GetVideoMessage() != nil ||
+		m.GetAudioMessage() != nil || m.GetStickerMessage() != nil ||
+		m.GetDocumentMessage() != nil
+}
+
+// unwrapViewOnce returns a clone of the message with view-once wrappers
+// removed, whatever the nesting order.
+func unwrapViewOnce(m *waE2E.Message) *waE2E.Message {
+	inner, _ := unwrapViewOnceLayers(m)
+	return proto.Clone(inner).(*waE2E.Message)
+}
+
+// quotedOrCachedViewOnce returns the view-once message for the replied stanza,
+// preferring the cache (memory or disk): WhatsApp often strips the media from
+// the quoted stub of view-once messages, so the cached copy is the only one
+// that reliably carries URL/DirectPath.
+func quotedOrCachedViewOnce(ctx *Context) *waE2E.Message {
+	ci := getContextInfo(ctx.Message)
+	if ci == nil && ctx.Message != nil && ctx.Message.EphemeralMessage != nil {
+		ci = getContextInfo(ctx.Message.EphemeralMessage.Message)
 	}
-	if m.ViewOnceMessageV2Extension != nil && m.ViewOnceMessageV2Extension.Message != nil {
-		return m.ViewOnceMessageV2Extension.Message
+	if ci != nil {
+		if m := GetCachedViewOnce(ci.GetStanzaID()); m != nil {
+			return m
+		}
 	}
-	if m.EphemeralMessage != nil && m.EphemeralMessage.Message != nil {
-		return unwrapViewOnce(m.EphemeralMessage.Message)
-	}
-	return proto.Clone(m).(*waE2E.Message)
+	return getQuotedMessage(ctx)
 }

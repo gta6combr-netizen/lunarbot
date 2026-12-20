@@ -402,7 +402,7 @@ func downloadContextMedia(ctx *Context) ([]byte, string, error) {
 		b, err := ctx.Bot.Raw().Download(context.Background(), m.VideoMessage)
 		return b, "video", err
 	}
-	if qm := getQuotedMessage(ctx); qm != nil {
+	if qm := quotedOrCachedViewOnce(ctx); qm != nil {
 		inner := unwrapViewOnce(qm)
 		if inner.ImageMessage != nil {
 			b, err := ctx.Bot.Raw().Download(context.Background(), inner.ImageMessage)

@@ -52,6 +52,10 @@ func main() {
 	}
 	defer database.Close()
 
+	// Cache de mídias view-once persistido em disco (.revela sobrevive a
+	// restart/deploys do Railway).
+	commands.SetViewOnceDir(filepath.Join(rootDir, "database", "viewonce"))
+
 	reg := commands.NewRegistry()
 	commands.RegisterAll(reg)
 	logger.Cyan("🩸 %s (Go) iniciando — %d comandos registrados", cfg.NomeDoBot, len(reg.AllUnique()))
