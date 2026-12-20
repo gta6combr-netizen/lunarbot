@@ -341,7 +341,7 @@ func registerAdmin(r *Registry) {
 
 	r.Register(&Command{
 		Name: "blacklist", Category: "admin", Admin: true, OnlyGroup: true,
-		Description: "Gerencia blacklist do grupo (.blacklist add/del/list @user)",
+		Description: "Gerencia a blacklist do grupo; add registra e tenta remover o membro (o bot precisa ser admin)",
 		Execute: func(ctx *Context) error {
 			sub := ""
 			if len(ctx.Args) > 0 {
@@ -374,11 +374,19 @@ func registerAdmin(r *Registry) {
 				if raw := ctx.Bot.Raw(); raw != nil && raw.Store != nil && raw.Store.ID != nil && target.User == raw.Store.ID.User {
 					return ctx.Reply("❗ Marque ou informe o número da pessoa (não posso me colocar na blacklist).")
 				}
-				_ = ctx.DB.AddBlacklist(ctx.From.String(), target.String(), "blacklist", ctx.Sender.String())
-				if ctx.IsBotAdmin {
-					_, _ = ctx.Bot.Raw().UpdateGroupParticipants(context.Background(), ctx.From, []types.JID{target}, whatsmeow.ParticipantChangeRemove)
+				if err := ctx.DB.AddBlacklist(ctx.From.String(), target.String(), "blacklist", ctx.Sender.String()); err != nil {
+					return ctx.Reply("❌ Não consegui salvar o membro na blacklist; não tentei removê-lo. Tente novamente mais tarde.")
 				}
-				return ctx.Bot.SendText(ctx.From, fmt.Sprintf("⛔ %s adicionado à blacklist.", mentionTag(target)), target.String())
+
+				var status string
+				if !ctx.IsBotAdmin {
+					status = fmt.Sprintf("⚠️ %s foi adicionado à blacklist, mas não foi removido: o bot não é administrador do grupo. Depois de promover o bot, repita `.blacklist add` com este membro.", mentionTag(target))
+				} else if err := ctx.Bot.RemoveGroupParticipant(ctx.From, target); err != nil {
+					status = fmt.Sprintf("⚠️ %s foi adicionado à blacklist, mas a tentativa de remoção falhou (erro: %v). A blacklist continua registrada; verifique as permissões do bot e tente `.blacklist add` novamente.", mentionTag(target), err)
+				} else {
+					status = fmt.Sprintf("⛔ %s foi adicionado à blacklist e removido do grupo.", mentionTag(target))
+				}
+				return ctx.Bot.SendText(ctx.From, status, target.String())
 			case "del", "rm", "remove":
 				target := resolveBLTarget()
 				if target.IsEmpty() {
