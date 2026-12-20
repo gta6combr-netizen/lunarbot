@@ -335,7 +335,7 @@ func registerAdmin(r *Registry) {
 				sub = strings.ToLower(ctx.Args[0])
 			}
 			resolveBLTarget := func() types.JID {
-				if len(ctx.Args) > 1 {
+				if len(ctx.Args) > 1 && !strings.HasPrefix(strings.TrimSpace(ctx.Args[1]), "@") {
 					rawNum := strings.Join(ctx.Args[1:], "")
 					var digits strings.Builder
 					for _, r := range rawNum {
