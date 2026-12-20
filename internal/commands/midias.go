@@ -15,6 +15,8 @@ import (
 	"regexp"
 	"strings"
 	"time"
+
+	"nyxbot-go/internal/httpx"
 )
 
 var (
@@ -244,7 +246,7 @@ func downloadRapidAllVideo(apiKey, rawURL string) ([]byte, bool, error) {
 		req.Header.Set("X-RapidAPI-Host", host)
 		req.Header.Set("User-Agent", "Mozilla/5.0")
 
-		cl := &http.Client{Timeout: 30 * time.Second}
+		cl := httpx.Client(30 * time.Second)
 		resp, err := cl.Do(req)
 		if err != nil {
 			lastErr = err
@@ -649,7 +651,7 @@ func registerMidias(r *Registry) {
 
 			if u := httpURLRE.FindString(ctx.Q); u != "" {
 				ctx.React("📥")
-				_ = ctx.Reply("⬇️ Baixando vídeo do link para fazer figurinha...")
+				logErr("Reply", ctx.Reply("⬇️ Baixando vídeo do link para fazer figurinha..."))
 				data, err = downloadVideoFromURL(ctx, u)
 				if err != nil {
 					return ctx.Reply("❌ Erro ao baixar vídeo do link: " + err.Error())
@@ -735,7 +737,7 @@ func registerMidias(r *Registry) {
 						}
 					}
 					if fits {
-						_ = ctx.Reply(fmt.Sprintf("✂️ Vídeo pesado: cortei em *%ds* pra caber na figurinha.", clipSecs))
+						logErr("Reply", ctx.Reply(fmt.Sprintf("✂️ Vídeo pesado: cortei em *%ds* pra caber na figurinha.", clipSecs)))
 					}
 				}
 				if !fits {
@@ -743,7 +745,7 @@ func registerMidias(r *Registry) {
 				}
 				ogg, err := runFFmpeg(ctx, data, "mp4", "ogg", []string{"-t", fmt.Sprintf("%d", clipSecs), "-vn", "-c:a", "libopus", "-b:a", "64k", "-ac", "1", "-ar", "48000"})
 				if err != nil {
-					_ = ctx.SendSticker(webp)
+					logErr("SendSticker", ctx.SendSticker(webp))
 					return ctx.Reply("⚠️ Figurinha enviada sem áudio (o vídeo não possui faixa de áudio válida).")
 				}
 				return ctx.SendStickerWithAudio(webp, ogg, true)

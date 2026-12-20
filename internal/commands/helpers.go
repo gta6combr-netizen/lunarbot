@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"regexp"
@@ -12,9 +13,19 @@ import (
 
 	"go.mau.fi/whatsmeow/proto/waE2E"
 	"go.mau.fi/whatsmeow/types"
+	"nyxbot-go/internal/httpx"
+	"nyxbot-go/internal/logger"
 )
 
-var httpClient = &http.Client{Timeout: 20 * time.Second}
+var httpClient = httpx.Client(20 * time.Second)
+
+// logErr registers best-effort failures (replies, sends, deletes) in the log
+// instead of silently dropping them with `_ =`.
+func logErr(op string, err error) {
+	if err != nil {
+		logger.Yellow("[ignored] %s: %v", op, err)
+	}
+}
 
 func cleanDigits(s string) string {
 	var b strings.Builder
@@ -132,10 +143,32 @@ func httpGetBytes(url string) ([]byte, error) {
 	return httpGetWithHeaders(url, nil)
 }
 
+// httpGetWithHeaders faz GET com até 3 tentativas em falhas transitórias
+// (erro de rede, 429, 5xx) — a saída de dados do Railway oscila.
 func httpGetWithHeaders(url string, headers map[string]string) ([]byte, error) {
+	var lastErr error
+	for attempt := 0; attempt < 3; attempt++ {
+		if attempt > 0 {
+			time.Sleep(time.Duration(attempt) * 700 * time.Millisecond)
+		}
+		data, retryable, err := httpGetAttempt(url, headers)
+		if err == nil {
+			return data, nil
+		}
+		lastErr = err
+		if !retryable {
+			return nil, err
+		}
+	}
+	return nil, lastErr
+}
+
+// httpGetAttempt performs one GET. retryable marca falhas que valem outra
+// tentativa; 4xx (exceto 429) são repassadas como estão para o chamador.
+func httpGetAttempt(url string, headers map[string]string) ([]byte, bool, error) {
 	req, err := http.NewRequestWithContext(context.Background(), http.MethodGet, url, nil)
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
 	req.Header.Set("User-Agent", "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36")
 	for k, v := range headers {
@@ -143,10 +176,18 @@ func httpGetWithHeaders(url string, headers map[string]string) ([]byte, error) {
 	}
 	resp, err := httpClient.Do(req)
 	if err != nil {
-		return nil, err
+		return nil, true, err
 	}
 	defer resp.Body.Close()
-	return io.ReadAll(io.LimitReader(resp.Body, 30<<20))
+	if resp.StatusCode == http.StatusTooManyRequests || resp.StatusCode >= 500 {
+		_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 4<<10))
+		return nil, true, fmt.Errorf("HTTP %d em %s", resp.StatusCode, url)
+	}
+	data, err := io.ReadAll(io.LimitReader(resp.Body, 30<<20))
+	if err != nil {
+		return nil, true, err
+	}
+	return data, false, nil
 }
 
 func jsonUnmarshal(b []byte, dst any) error {

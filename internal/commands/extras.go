@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"go.mau.fi/whatsmeow/types"
+	"nyxbot-go/internal/safego"
 )
 
 func registerExtras(r *Registry) {
@@ -68,10 +69,10 @@ func registerExtras(r *Registry) {
 					mins = v
 				}
 			}
-			go func() {
+			safego.Go(func() {
 				time.Sleep(time.Duration(mins) * time.Minute)
-				_ = ctx.Bot.SendText(ctx.From, fmt.Sprintf("🍅 *Pomodoro concluído, %s!* Hora de descansar.", mentionTag(ctx.Sender)), ctx.Sender.String())
-			}()
+				logErr("SendText", ctx.Bot.SendText(ctx.From, fmt.Sprintf("🍅 *Pomodoro concluído, %s!* Hora de descansar.", mentionTag(ctx.Sender)), ctx.Sender.String()))
+			})
 			return ctx.Reply(fmt.Sprintf("🍅 Pomodoro iniciado por *%d minutos*!", mins))
 		},
 	})
@@ -169,7 +170,7 @@ func registerExtras(r *Registry) {
 						return err
 					}
 					if mp3, err := os.ReadFile(filepath.Join(ctx.Config.RootDir, "assets", "casamento.mp3")); err == nil && len(mp3) > 0 {
-						_ = ctx.SendAudio(mp3, false)
+						logErr("SendAudio", ctx.SendAudio(mp3, false))
 					}
 					return nil
 				}
@@ -220,7 +221,7 @@ func registerExtras(r *Registry) {
 				return err
 			}
 			if mp3, err := os.ReadFile(filepath.Join(ctx.Config.RootDir, "assets", "casamento.mp3")); err == nil && len(mp3) > 0 {
-				_ = ctx.SendAudio(mp3, false)
+				logErr("SendAudio", ctx.SendAudio(mp3, false))
 			}
 			return nil
 		},

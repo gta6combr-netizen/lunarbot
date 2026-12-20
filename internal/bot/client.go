@@ -17,6 +17,7 @@ import (
 	"nyxbot-go/internal/db"
 	"nyxbot-go/internal/latam"
 	"nyxbot-go/internal/logger"
+	"nyxbot-go/internal/safego"
 
 	_ "github.com/jackc/pgx/v5/stdlib"
 	"github.com/mdp/qrterminal/v3"
@@ -150,7 +151,7 @@ func NewClient(cfg *config.Config, database *db.DB, reg *commands.Registry, useC
 	c.initQueue()
 
 	// Junta duplicados de identidade legados sem atrasar o handler.
-	go c.consolidateIdentities()
+	safego.Go(func() { c.consolidateIdentities() })
 
 	waClient.AddEventHandler(c.handleEvent)
 
@@ -174,7 +175,7 @@ func NewClient(cfg *config.Config, database *db.DB, reg *commands.Registry, useC
 			if err := waClient.Connect(); err != nil {
 				return nil, err
 			}
-			go func() {
+			safego.Go(func() {
 				for evt := range qrChan {
 					if evt.Event == "code" {
 						logger.Yellow("📷 Escaneie o QR Code:")
@@ -188,7 +189,7 @@ func NewClient(cfg *config.Config, database *db.DB, reg *commands.Registry, useC
 						logger.Cyan("QR event: %s", evt.Event)
 					}
 				}
-			}()
+			})
 		}
 	} else {
 		if err := waClient.Connect(); err != nil {
@@ -280,7 +281,7 @@ func (c *Client) handleEvent(rawEvt any) {
 		}
 		c.enqueueMessage(evt)
 	case *events.GroupInfo:
-		go c.handleGroupInfo(evt)
+		safego.Go(func() { c.handleGroupInfo(evt) })
 	}
 }
 
@@ -473,7 +474,7 @@ func (c *Client) GetGroupInfo(ctx context.Context, jid types.JID) (*types.GroupI
 	c.groupMu.Unlock()
 	// Lista fresca: aproveita os telefones pareados que o grupo expõe (uma vez
 	// por refresh, não a cada mensagem) para aprender identidades LID->PN.
-	go c.harvestIdentities(info.Participants)
+	safego.Go(func() { c.harvestIdentities(info.Participants) })
 	return info, nil
 }
 

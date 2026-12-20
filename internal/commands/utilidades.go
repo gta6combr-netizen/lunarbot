@@ -16,6 +16,7 @@ import (
 	"net/url"
 	"nyxbot-go/internal/db"
 	"nyxbot-go/internal/logger"
+	"nyxbot-go/internal/safego"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -1083,10 +1084,10 @@ func registerUtilidades(r *Registry) {
 				return ctx.Reply("❗ Duração inválida (use ex: 30s, 5m, 1h).")
 			}
 			msg := strings.TrimSpace(strings.TrimPrefix(ctx.Q, ctx.Args[0]))
-			go func() {
+			safego.Go(func() {
 				time.Sleep(d)
-				_ = ctx.Bot.SendText(ctx.From, fmt.Sprintf("⏰ *Lembrete para %s:*\n%s", mentionTag(ctx.Sender), msg), ctx.Sender.String())
-			}()
+				logErr("SendText", ctx.Bot.SendText(ctx.From, fmt.Sprintf("⏰ *Lembrete para %s:*\n%s", mentionTag(ctx.Sender), msg), ctx.Sender.String()))
+			})
 			return ctx.Reply(fmt.Sprintf("⏰ Lembrete definido para daqui *%s*!", d))
 		},
 	})

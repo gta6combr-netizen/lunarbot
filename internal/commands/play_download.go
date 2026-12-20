@@ -235,6 +235,12 @@ func fetchPlayAudio(rootDir, rapidKey, vid, query string) ([]byte, error) {
 		}
 		ytStarted = true
 		go func() {
+			defer func() {
+				if r := recover(); r != nil {
+					logger.Red("[safego] panic em tarefa de download: %v", r)
+					ch <- audioRes{err: fmt.Errorf("panic no download: %v", r)}
+				}
+			}()
 			d, e := FindAudioFromYtDlp(rootDir, dlQuery)
 			ch <- audioRes{d, e}
 		}()
@@ -244,6 +250,12 @@ func fetchPlayAudio(rootDir, rapidKey, vid, query string) ([]byte, error) {
 	if rapidKey != "" && vid != "" {
 		pending = 1
 		go func() {
+			defer func() {
+				if r := recover(); r != nil {
+					logger.Red("[safego] panic em tarefa de download: %v", r)
+					ch <- audioRes{err: fmt.Errorf("panic no download: %v", r)}
+				}
+			}()
 			d, e := downloadRapidAPIMP3(rapidKey, vid)
 			ch <- audioRes{d, e}
 		}()

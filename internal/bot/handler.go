@@ -24,6 +24,14 @@ var (
 	groupInviteRE = regexp.MustCompile(`(?i)chat\.whatsapp\.com/`)
 )
 
+// logErr registers best-effort failures (message deletes, sends) in the log
+// instead of silently dropping them with `_ =`.
+func logErr(op string, err error) {
+	if err != nil {
+		logger.Yellow("[ignored] %s: %v", op, err)
+	}
+}
+
 // mediaGuard maps a message type to the group_feature that blocks it.
 func mediaGuard(m *waE2E.Message) (feature, label string) {
 	u := unwrapMsg(m)
@@ -519,7 +527,7 @@ func (c *Client) handleMessage(evt *events.Message) {
 		// Mute check
 		if c.db.IsMuted(gid, permSender.String()) || c.db.IsMuted(gid, sender.String()) {
 			if isBotAdmin {
-				_ = c.DeleteMessage(chat, evt.Info.Sender, evt.Info.ID)
+				logErr("DeleteMessage", c.DeleteMessage(chat, evt.Info.Sender, evt.Info.ID))
 			}
 			return
 		}
@@ -527,7 +535,7 @@ func (c *Client) handleMessage(evt *events.Message) {
 		// Antiflood check. Button taps are navigation, not flood.
 		if c.db.GetGroupFeature(gid, "antiflood") && !interactive && c.checkFlood(gid, permSender.String()) {
 			if isBotAdmin {
-				_ = c.DeleteMessage(chat, evt.Info.Sender, evt.Info.ID)
+				logErr("DeleteMessage", c.DeleteMessage(chat, evt.Info.Sender, evt.Info.ID))
 			}
 			_ = c.db.SetMute(gid, permSender.String(), time.Now().Add(2*time.Minute).UnixMilli())
 			c.clearFlood(gid, permSender.String())
@@ -557,7 +565,7 @@ func (c *Client) handleMessage(evt *events.Message) {
 		// Anti-todos: regular members cannot mention everyone.
 		if c.db.GetGroupFeature(gid, "antitodos") && atAllRE.MatchString(body) {
 			if isBotAdmin {
-				_ = c.DeleteMessage(chat, evt.Info.Sender, evt.Info.ID)
+				logErr("DeleteMessage", c.DeleteMessage(chat, evt.Info.Sender, evt.Info.ID))
 			}
 			_ = c.SendText(chat, fmt.Sprintf("🚫 %s, apenas admins podem marcar todos.", "@"+permSender.User), permSender.String())
 			return
@@ -566,7 +574,7 @@ func (c *Client) handleMessage(evt *events.Message) {
 		// Media guards: delete the message when its type is blocked.
 		if feature, label := mediaGuard(evt.Message); feature != "" && c.db.GetGroupFeature(gid, feature) {
 			if isBotAdmin {
-				_ = c.DeleteMessage(chat, evt.Info.Sender, evt.Info.ID)
+				logErr("DeleteMessage", c.DeleteMessage(chat, evt.Info.Sender, evt.Info.ID))
 			}
 			_ = c.SendText(chat, fmt.Sprintf("🚫 %s, %s não é permitido(a) neste grupo.", "@"+permSender.User, label), permSender.String())
 			return
@@ -575,7 +583,7 @@ func (c *Client) handleMessage(evt *events.Message) {
 		// Group-invite links get their own guard.
 		if c.db.GetGroupFeature(gid, "antilinkgp") && groupInviteRE.MatchString(body) {
 			if isBotAdmin {
-				_ = c.DeleteMessage(chat, evt.Info.Sender, evt.Info.ID)
+				logErr("DeleteMessage", c.DeleteMessage(chat, evt.Info.Sender, evt.Info.ID))
 			}
 			_ = c.SendText(chat, fmt.Sprintf("🔗 %s, convite de grupo não é permitido aqui.", "@"+permSender.User), permSender.String())
 			return
@@ -584,7 +592,7 @@ func (c *Client) handleMessage(evt *events.Message) {
 		// Strict link filter: any link, plus a warning recorded.
 		if c.db.GetGroupFeature(gid, "antilinkhard") && hasLink(evt.Message, body) {
 			if isBotAdmin {
-				_ = c.DeleteMessage(chat, evt.Info.Sender, evt.Info.ID)
+				logErr("DeleteMessage", c.DeleteMessage(chat, evt.Info.Sender, evt.Info.ID))
 			}
 			warns := c.db.AddWarn(gid, permSender.String(), "link com antilinkhard")
 			_ = c.SendText(chat, fmt.Sprintf("🔗 %s, links são proibidos aqui. Advertências: %d.", "@"+permSender.User, warns), permSender.String())
@@ -606,7 +614,7 @@ func (c *Client) handleMessage(evt *events.Message) {
 		if body != "" {
 			if word := c.db.MatchBannedWord(gid, body); word != "" {
 				if isBotAdmin {
-					_ = c.DeleteMessage(chat, evt.Info.Sender, evt.Info.ID)
+					logErr("DeleteMessage", c.DeleteMessage(chat, evt.Info.Sender, evt.Info.ID))
 				}
 				_ = c.SendText(chat, fmt.Sprintf("🚫 %s, essa palavra não é permitida aqui.", "@"+permSender.User), permSender.String())
 				return

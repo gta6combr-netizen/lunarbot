@@ -20,6 +20,7 @@ import (
 	"nyxbot-go/internal/guildapi"
 	"nyxbot-go/internal/latam"
 	"nyxbot-go/internal/logger"
+	"nyxbot-go/internal/safego"
 
 	"go.mau.fi/whatsmeow/types"
 )
@@ -88,7 +89,7 @@ func main() {
 	logger.Green("🔄 LATAM Supabase sync: %t", latamSync != nil)
 
 	// Temp cleanup goroutine
-	go func() {
+	safego.Go(func() {
 		maxAge := time.Duration(cfg.TempCleanupMinutes) * time.Minute
 		ticker := time.NewTicker(10 * time.Minute)
 		defer ticker.Stop()
@@ -106,10 +107,10 @@ func main() {
 				}
 			}
 		}
-	}()
+	})
 
 	// Scheduled group close checker
-	go func() {
+	safego.Go(func() {
 		ticker := time.NewTicker(60 * time.Second)
 		defer ticker.Stop()
 		for range ticker.C {
@@ -127,7 +128,7 @@ func main() {
 				_ = database.DeleteScheduledClose(row.GroupID)
 			}
 		}
-	}()
+	})
 
 	// HTTP server for healthcheck & QR code
 	port := os.Getenv("PORT")
@@ -211,12 +212,12 @@ func main() {
 		WriteTimeout:      20 * time.Second,
 		IdleTimeout:       60 * time.Second,
 	}
-	go func() {
+	safego.Go(func() {
 		logger.Green("✅ Servidor HTTP rodando na porta %s", port)
 		if err := srv.ListenAndServe(); err != nil && err != http.ErrServerClosed {
 			logger.Red("HTTP server error: %v", err)
 		}
-	}()
+	})
 
 	<-stopCh
 	logger.Yellow("🛑 Encerrando Lunar Bot Go...")

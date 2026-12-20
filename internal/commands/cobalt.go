@@ -9,6 +9,8 @@ import (
 	"os"
 	"strings"
 	"time"
+
+	"nyxbot-go/internal/httpx"
 )
 
 // DownloadCobalt requests audio or video from a self-hosted Cobalt instance
@@ -35,7 +37,7 @@ func DownloadCobalt(targetURL string, audioOnly bool, maxBytes int64) ([]byte, e
 		return nil, err
 	}
 
-	client := &http.Client{Timeout: 25 * time.Second}
+	client := httpx.Client(25 * time.Second)
 	req, err := http.NewRequest(http.MethodPost, baseURL+"/", bytes.NewReader(body))
 	if err != nil {
 		return nil, err

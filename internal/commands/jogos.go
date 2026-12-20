@@ -12,6 +12,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"nyxbot-go/internal/httpx"
 )
 
 type velhaGame struct {
@@ -55,7 +57,7 @@ func fetchAIForcaWord(tema, avoid string) string {
 	}
 	req.Header.Set("Authorization", "Bearer "+groqKey)
 	req.Header.Set("Content-Type", "application/json")
-	client := &http.Client{Timeout: 6 * time.Second}
+	client := httpx.Client(6 * time.Second)
 	resp, err := client.Do(req)
 	if err != nil {
 		return ""

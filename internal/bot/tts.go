@@ -9,6 +9,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"nyxbot-go/internal/httpx"
 	"nyxbot-go/internal/logger"
 	"os"
 	"os/exec"
@@ -82,7 +83,7 @@ func synthesizeElevenLabsTTS(rootDir, apiKey, voiceID, text string) ([]byte, err
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Accept", "audio/mpeg")
 
-	cl := &http.Client{Timeout: 25 * time.Second}
+	cl := httpx.Client(25 * time.Second)
 	resp, err := cl.Do(req)
 	if err != nil {
 		return nil, err
@@ -141,7 +142,7 @@ func synthesizeGeminiTTS(rootDir, apiKey, voice, text string) ([]byte, error) {
 	}
 	req.Header.Set("Content-Type", "application/json")
 
-	client := &http.Client{Timeout: 30 * time.Second}
+	client := httpx.Client(30 * time.Second)
 	resp, err := client.Do(req)
 	if err != nil {
 		return nil, err

@@ -11,6 +11,7 @@ import (
 
 	"nyxbot-go/internal/config"
 	"nyxbot-go/internal/logger"
+	"nyxbot-go/internal/safego"
 
 	"go.mau.fi/whatsmeow/types"
 	"go.mau.fi/whatsmeow/types/events"
@@ -210,7 +211,7 @@ func registerDono(r *Registry) {
 		Name: "sair", Category: "dono", Dono: true, OnlyGroup: true,
 		Description: "Faz o bot sair do grupo atual",
 		Execute: func(ctx *Context) error {
-			_ = ctx.Reply("👋 Saindo do grupo...")
+			logErr("Reply", ctx.Reply("👋 Saindo do grupo..."))
 			return ctx.Bot.Raw().LeaveGroup(context.Background(), ctx.From)
 		},
 	})
@@ -319,11 +320,11 @@ func registerDono(r *Registry) {
 		Name: "reiniciar", Aliases: []string{"restart"}, Category: "dono", Dono: true,
 		Description: "Reinicia o processo do bot",
 		Execute: func(ctx *Context) error {
-			_ = ctx.Reply("🔄 Reiniciando bot...")
-			go func() {
+			logErr("Reply", ctx.Reply("🔄 Reiniciando bot..."))
+			safego.Go(func() {
 				time.Sleep(1 * time.Second)
 				ctx.Bot.Restart()
-			}()
+			})
 			return nil
 		},
 	})

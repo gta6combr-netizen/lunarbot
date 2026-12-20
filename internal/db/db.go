@@ -5,6 +5,7 @@ import (
 	"fmt"
 	_ "github.com/jackc/pgx/v5/stdlib"
 	_ "modernc.org/sqlite"
+	"nyxbot-go/internal/logger"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -107,7 +108,13 @@ func (d *DB) rebind(q string) string {
 }
 
 func (d *DB) exec(q string, args ...any) (sql.Result, error) {
-	return d.sql.Exec(d.rebind(q), args...)
+	res, err := d.sql.Exec(d.rebind(q), args...)
+	if err != nil {
+		// Toda escrita passa por aqui: logar evita perda silenciosa de dados
+		// quando os chamadores ignoram o erro (_ = d.exec / _ = d.SaveUser).
+		logger.Yellow("[DB] exec falhou: %v | %.100s", err, q)
+	}
+	return res, err
 }
 
 func (d *DB) query(q string, args ...any) (*sql.Rows, error) {

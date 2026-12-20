@@ -15,6 +15,9 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+
+	"nyxbot-go/internal/httpx"
+	"nyxbot-go/internal/logger"
 )
 
 type ytMeta struct {
@@ -151,7 +154,7 @@ func waitPlaySlot(ctx *Context) (func(), error) {
 	if n > playQueueMax {
 		return nil, fmt.Errorf("a fila do play tá cheia, tenta de novo em um minutinho")
 	}
-	_ = ctx.Reply(fmt.Sprintf("⏳ Calma, já tem um áudio baixando — você é o %dº da fila. Já já eu pego o seu.", n))
+	logErr("Reply", ctx.Reply(fmt.Sprintf("⏳ Calma, já tem um áudio baixando — você é o %dº da fila. Já já eu pego o seu.", n)))
 	select {
 	case playSlot <- struct{}{}:
 		return func() { <-playSlot }, nil
@@ -292,7 +295,7 @@ func downloadRapidAPIMP3(apiKey, videoID string) ([]byte, error) {
 	req.Header.Set("X-RapidAPI-Host", host)
 	req.Header.Set("User-Agent", "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36")
 
-	cl := &http.Client{Timeout: 20 * time.Second}
+	cl := httpx.Client(20 * time.Second)
 	resp, err := cl.Do(req)
 	if err != nil {
 		return nil, err
@@ -379,6 +382,12 @@ func registerDownloads(r *Registry) {
 			metaCh := make(chan metaRes, 1)
 			if vid != "" {
 				go func() {
+					defer func() {
+						if r := recover(); r != nil {
+							logger.Red("[safego] panic em tarefa de download: %v", r)
+							metaCh <- metaRes{}
+						}
+					}()
 					m := fetchYouTubeMeta(vid)
 					t, _ := httpGetBytes(m.ThumbURL)
 					metaCh <- metaRes{m, t}
@@ -398,6 +407,12 @@ func registerDownloads(r *Registry) {
 			var releaseSlot func()
 			startAudio := func(release func()) {
 				go func() {
+					defer func() {
+						if r := recover(); r != nil {
+							logger.Red("[safego] panic em tarefa de download: %v", r)
+							audioCh <- audioRes{err: fmt.Errorf("panic no download: %v", r)}
+						}
+					}()
 					defer release()
 					d, e := fetchPlayAudio(ctx.Config.RootDir, ctx.Config.RapidAPIKey, vid, ctx.Q)
 					audioCh <- audioRes{d, e}
@@ -423,9 +438,9 @@ func registerDownloads(r *Registry) {
 				}
 				card := playInfoCard(playGreeting(time.Now()), ctx.PushName, mr.meta)
 				if len(mr.thumb) > 0 {
-					_ = ctx.SendImage(mr.thumb, card)
+					logErr("SendImage", ctx.SendImage(mr.thumb, card))
 				} else {
-					_ = ctx.Reply(card)
+					logErr("Reply", ctx.Reply(card))
 				}
 			}
 
@@ -450,7 +465,7 @@ func registerDownloads(r *Registry) {
 			case res = <-audioCh:
 			case <-time.After(playNoticeDelay):
 				if !queued {
-					_ = ctx.Reply("🎵 *Preparando o áudio...*")
+					logErr("Reply", ctx.Reply("🎵 *Preparando o áudio...*"))
 				}
 				res = <-audioCh
 			}

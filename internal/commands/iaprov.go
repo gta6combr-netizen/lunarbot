@@ -10,9 +10,11 @@ import (
 	"os"
 	"strings"
 	"time"
+
+	"nyxbot-go/internal/httpx"
 )
 
-var iaHTTP = &http.Client{Timeout: 45 * time.Second}
+var iaHTTP = httpx.Client(45 * time.Second)
 
 // callTokenHarborText queries one OpenAI-compatible model and returns its text
 // content. reasoning_content is ignored on purpose.
