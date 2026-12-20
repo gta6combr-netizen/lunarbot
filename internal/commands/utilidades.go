@@ -660,18 +660,26 @@ func registerUtilidades(r *Registry) {
 				return ctx.Reply("❌ Não consegui preparar o áudio para transcrição.")
 			}
 
-			var out string
-			if transcriber, ok := ctx.Bot.(interface {
-				TranscribeAudioWithMedia([]byte, string) (string, error)
-			}); ok {
-				out, err = transcriber.TranscribeAudioWithMedia(wav, "audio/wav")
-			} else {
-				const prompt = "Transcreva literalmente este áudio no idioma em que foi falado. Não resuma, não traduza, não responda ao conteúdo e não complete frases por contexto. Preserve nomes próprios e gírias; pontue naturalmente. Se um trecho não der para entender, marque [inaudível]. Retorne somente o texto efetivamente falado, sem introdução nem comentário."
-				out, err = ctx.Bot.AskGeminiWithMedia(prompt, wav, "audio/wav")
+			chunks, err := splitPCM16WAV(wav, transcriptionChunkSeconds, transcriptionChunkOverlapSeconds)
+			if err != nil {
+				logger.Yellow("[Transcrever] falha ao dividir áudio normalizado: %v", err)
+				return ctx.Reply("❌ Não consegui preparar o áudio completo para transcrição.")
 			}
+			logger.Green("[Transcrever] processando %d trecho(s) de áudio", len(chunks))
+
+			transcriber, hasDedicatedTranscriber := ctx.Bot.(interface {
+				TranscribeAudioWithMedia([]byte, string) (string, error)
+			})
+			const prompt = "Transcreva literalmente este trecho de áudio no idioma em que foi falado. Ouça o trecho inteiro, do início ao fim; não pare após a primeira frase. Não resuma, não traduza, não responda ao conteúdo e não complete frases por contexto. Preserve nomes próprios e gírias; pontue naturalmente. Se um trecho não der para entender, marque [inaudível]. Retorne somente o texto efetivamente falado, sem introdução nem comentário."
+			out, err := transcribeAudioChunks(chunks, func(audioChunk []byte) (string, error) {
+				if hasDedicatedTranscriber {
+					return transcriber.TranscribeAudioWithMedia(audioChunk, "audio/wav")
+				}
+				return ctx.Bot.AskGeminiWithMedia(prompt, audioChunk, "audio/wav")
+			})
 			if err != nil || strings.TrimSpace(out) == "" {
-				logger.Yellow("[Transcrever] transcrição falhou: %v", err)
-				return ctx.Reply("❌ Não consegui transcrever este áudio com confiança.")
+				logger.Yellow("[Transcrever] transcrição completa falhou: %v", err)
+				return ctx.Reply("❌ Não consegui concluir a transcrição completa deste áudio. Tente novamente.")
 			}
 			return ctx.Reply("🎙️ *Transcrição:*\n\n" + strings.TrimSpace(out))
 		},
