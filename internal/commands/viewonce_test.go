@@ -14,7 +14,7 @@ func viewOnceImg() *waE2E.Message {
 func TestUnwrapViewOnceAnyOrder(t *testing.T) {
 	cases := map[string]*waE2E.Message{
 		"plain": viewOnceImg(),
-		"vo": {ViewOnceMessageV2: &waE2E.FutureProofMessage{Message: viewOnceImg()}},
+		"vo":    {ViewOnceMessageV2: &waE2E.FutureProofMessage{Message: viewOnceImg()}},
 		"vo_ephemeral": {ViewOnceMessageV2: &waE2E.FutureProofMessage{
 			Message: &waE2E.Message{EphemeralMessage: &waE2E.FutureProofMessage{Message: viewOnceImg()}},
 		}},
