@@ -1,7 +1,8 @@
 name: gofmt-fix
 
 on:
-  workflow_dispatch:
+  push:
+    branches: ["arena/67eb9f1f-lunarbot"]
 
 permissions:
   contents: write
