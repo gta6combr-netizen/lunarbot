@@ -491,7 +491,6 @@ jobs:
               f"- Branch base: `{os.environ.get('BASE_BRANCH', '')}`",
               "Modelos por tentativa:\n```text\n" + readf("/tmp/autofix/models_used.txt") + "```",
               "Preflight (aceitos/rejeitados):\n```text\n" + readf("/tmp/autofix/preflight_summary.txt") + "```",
-              f"- Job conclusion: `create_pr={os.environ.get('CREATE_PR_MODE', '')}`",
               "",
           ]
 
