@@ -15,7 +15,7 @@ on:
         required: true
         type: string
       model:
-        description: "Opcional: modelo OpenCode (ex.: google/gemini-4-hydrogen). Vazio = escolha automática"
+        description: "Opcional: modelo (ex.: glm-5.3-flash:free, crowllm/glm-5.3-flash:free ou google/gemini-3-flash-preview). Vazio = automático"
         required: false
         default: ""
         type: string
@@ -24,6 +24,15 @@ on:
         required: false
         default: true
         type: boolean
+      provider:
+        description: "Provedor de IA (auto detecta pelo Secret configurado)"
+        required: false
+        default: "auto"
+        type: choice
+        options:
+          - auto
+          - crowllm
+          - gemini
   push:
     branches:
       - "arena/**"
@@ -39,7 +48,7 @@ jobs:
       github.event_name == 'workflow_dispatch' ||
       (github.event_name == 'push' && contains(github.event.head_commit.message, '[autofix'))
     runs-on: ubuntu-latest
-    timeout-minutes: 40
+    timeout-minutes: 60
     permissions:
       contents: write
       pull-requests: write
@@ -66,6 +75,10 @@ jobs:
 
       - name: Preparar relatório, modo e regras de permissão
         id: prep
+        env:
+          CROWLLM_SECRET: ${{ secrets.CROWLLM_API_KEY }}
+          GEMINI_SECRET: ${{ secrets.AUTOFIX_GEMINI_API_KEY }}
+          INPUT_PROVIDER: ${{ inputs.provider }}
         run: |
           set -euo pipefail
           mkdir -p /tmp/autofix
@@ -90,6 +103,31 @@ jobs:
           echo "BASE_BRANCH=$REF_NAME" >> "$GITHUB_OUTPUT"
           echo "Modo create_pr=$CREATE_PR_VAL | branch base=$REF_NAME"
 
+          python3 - <<'PY'
+          import os
+          p = os.environ.get("INPUT_PROVIDER", "").strip().lower() or "auto"
+          cs = os.environ.get("CROWLLM_SECRET", "")
+          gs = os.environ.get("GEMINI_SECRET", "")
+          src = ""
+          if p == "auto":
+              if cs:
+                  p, src = "crowllm", "Secret CROWLLM_API_KEY"
+              elif gs and not gs.startswith("AIza"):
+                  p, src = "crowllm", "Secret AUTOFIX_GEMINI_API_KEY (valor não-Gemini)"
+              else:
+                  p, src = "gemini", "Secret AUTOFIX_GEMINI_API_KEY"
+          elif p == "crowllm":
+              src = "Secret CROWLLM_API_KEY" if cs else "Secret AUTOFIX_GEMINI_API_KEY (fallback)"
+          else:
+              p = "gemini"
+              src = "Secret AUTOFIX_GEMINI_API_KEY"
+          with open(os.environ["GITHUB_ENV"], "a") as f:
+              f.write(f"PROVIDER={p}\n")
+          with open("/tmp/autofix/provider_info.txt", "w") as f:
+              f.write(f"Provedor selecionado: {p}\nChave lida de: {src}\n")
+          print(f"Provedor: {p} ({src})")
+          PY
+
           cat > /tmp/autofix/opencode_config.json <<'EOF'
           {
             "$schema": "https://opencode.ai/config.json",
@@ -107,6 +145,7 @@ jobs:
               { "action": "shell", "resource": "git switch*", "effect": "deny" },
               { "action": "shell", "resource": "curl*", "effect": "deny" },
               { "action": "shell", "resource": "wget*", "effect": "deny" },
+              { "action": "shell", "resource": "printenv*", "effect": "deny" },
               { "action": "webfetch", "resource": "*", "effect": "deny" },
               { "action": "websearch", "resource": "*", "effect": "deny" }
             ]
@@ -121,17 +160,221 @@ jobs:
           REF_NAME: ${{ github.ref_name }}
 
       - name: Preflight — validar chave e escolher modelo grátis disponível
-        timeout-minutes: 5
+        timeout-minutes: 10
         env:
           GEMINI_API_KEY: ${{ secrets.AUTOFIX_GEMINI_API_KEY }}
+          CROWLLM_DIRECT_KEY: ${{ secrets.CROWLLM_API_KEY }}
         run: |
           set -euo pipefail
-          if [ -z "${GEMINI_API_KEY:-}" ]; then
-            echo "::error::Secret AUTOFIX_GEMINI_API_KEY está vazio ou não está acessível neste workflow."
-            exit 1
-          fi
 
-          python3 - <<'PY'
+          if [ "$PROVIDER" = "crowllm" ]; then
+            export CROWLLM_API_KEY="${CROWLLM_DIRECT_KEY:-$GEMINI_API_KEY}"
+            if [ -z "${CROWLLM_API_KEY:-}" ]; then
+              echo "::error::Chave da CrowLLM vazia. Crie o Secret CROWLLM_API_KEY em Settings > Secrets and variables > Actions (ou salve a chave sk-... da CrowLLM em AUTOFIX_GEMINI_API_KEY)."
+              exit 1
+            fi
+
+            python3 - <<'PY'
+          import json, os, sys, time, urllib.request, urllib.error
+
+          os.makedirs("/tmp/autofix", exist_ok=True)
+          key = os.environ["CROWLLM_API_KEY"].strip()
+          summary = []
+
+          def log(msg):
+              print(msg, flush=True)
+              summary.append(msg)
+              with open("/tmp/autofix/preflight_summary.txt", "w") as f:
+                  f.write("\n".join(summary) + "\n")
+
+          # 1) Trava anti-custo: baixa o feed público oficial de preços da CrowLLM
+          req = urllib.request.Request("https://crowllm.com/api/pricing", headers={"User-Agent": "lunarbot-autofix"})
+          try:
+              with urllib.request.urlopen(req, timeout=30) as r:
+                  pricing = json.loads(r.read().decode("utf-8", "replace"))
+          except Exception as e:
+              log(f"ERRO: não consegui ler https://crowllm.com/api/pricing ({e}). Abortando por segurança de custo.")
+              print("::error::Falha ao consultar tabela oficial de preços da CrowLLM.")
+              sys.exit(1)
+
+          zero_ok = set()
+          blocked_free_named = []
+          for item in pricing.get("data", []):
+              name = item.get("model_name", "")
+              try:
+                  mr = float(item.get("model_ratio", 1))
+                  mp = float(item.get("model_price", 0))
+              except Exception:
+                  mr, mp = 1.0, 1.0
+              qt = item.get("quota_type", 0)
+              groups = item.get("enable_groups") or []
+              if qt == 0 and mr == 0.0 and mp == 0.0 and "free" in groups:
+                  zero_ok.add(name)
+              elif name.endswith(":free"):
+                  blocked_free_named.append(f"{name} (quota_type={qt}, model_ratio={mr}, model_price={mp})")
+
+          log(f"Modelos $0 confirmados no feed ao vivo da CrowLLM (grupo free, model_ratio=0, model_price=0): {len(zero_ok)}")
+          if blocked_free_named:
+              log("BLOQUEADOS pela guarda de $0 mesmo terminando em :free (cobram algo): " + "; ".join(sorted(blocked_free_named)[:12]))
+
+          override = os.environ.get("MODEL_OVERRIDE", "").strip()
+          if override:
+              mid = override
+              for pref in ("crowllm/", "models/"):
+                  if mid.startswith(pref):
+                      mid = mid[len(pref):]
+              if mid not in zero_ok:
+                  log(f"ERRO: modelo '{mid}' pedido manualmente NÃO está com preço $0 confirmado no grupo free da CrowLLM. Recusado.")
+                  print("::error::Modelo override recusado pela guarda de custo zero.")
+                  sys.exit(1)
+              candidates = [mid]
+          else:
+              preferred = [
+                  "glm-5.3-flash:free",
+                  "glm-4.6v-flash:free",
+                  "nemotron-3.5-lightning-30b-a3b:free",
+                  "typhoon-v2.5-30b-a3b-instruct",
+                  "step-5-preview:free",
+                  "solar-mini4:free",
+                  "nemotron-3.5-lightning-30b-a3b-uncensored:free",
+                  "nemotron-3.5-super-vl-120b-a12b:free",
+              ]
+              candidates = [m for m in preferred if m in zero_ok]
+
+          log("Candidatos $0 a testar no CrowLLM: " + ", ".join(candidates))
+
+          ping_body = {
+              "messages": [
+                  {"role": "user", "content": "Use a ferramenta read_file para ler o arquivo README.md agora. Não escreva texto, apenas chame a ferramenta."}
+              ],
+              "tools": [{
+                  "type": "function",
+                  "function": {
+                      "name": "read_file",
+                      "description": "Read a text file from disk",
+                      "parameters": {
+                          "type": "object",
+                          "properties": {"path": {"type": "string", "description": "Relative file path"}},
+                          "required": ["path"]
+                      }
+                  }
+              }],
+              "tool_choice": "auto",
+              "max_tokens": 2048,
+              "stream": False
+          }
+
+          ok_ids = []
+          for m in candidates:
+              if len(ok_ids) >= 3:
+                  break
+              body = dict(ping_body, model=m)
+              data = json.dumps(body).encode("utf-8")
+              passed = False
+              last_reason = ""
+              for try_num in (1, 2):
+                  req = urllib.request.Request(
+                      "https://crowllm.com/v1/chat/completions",
+                      data=data,
+                      headers={
+                          "Authorization": "Bearer " + key,
+                          "Content-Type": "application/json",
+                      },
+                      method="POST",
+                  )
+                  t0 = time.time()
+                  code = 0
+                  raw = ""
+                  try:
+                      with urllib.request.urlopen(req, timeout=90) as r:
+                          code = r.getcode()
+                          raw = r.read().decode("utf-8", "replace")
+                  except urllib.error.HTTPError as e:
+                      code = e.code
+                      try:
+                          raw = e.read().decode("utf-8", "replace")
+                      except Exception:
+                          raw = str(e)
+                  except Exception as e:
+                      code = 0
+                      raw = str(e)
+                  dt = time.time() - t0
+
+                  if code == 200:
+                      try:
+                          j = json.loads(raw)
+                          msg = (j.get("choices") or [{}])[0].get("message", {}) or {}
+                          tcs = msg.get("tool_calls") or []
+                          if tcs:
+                              log(f"OK - crowllm/{m} (HTTP 200 com tool_calls em {dt:.1f}s)")
+                              ok_ids.append(m)
+                              passed = True
+                              break
+                          else:
+                              last_reason = f"HTTP 200 mas sem tool_calls (finish={((j.get('choices') or [{}])[0].get('finish_reason'))})"
+                      except Exception as e:
+                          last_reason = f"HTTP 200 mas JSON inválido: {str(e)[:100]}"
+                  else:
+                      short = raw.replace("\n", " ")[:180]
+                      last_reason = f"HTTP {code} ({dt:.1f}s): {short}"
+
+                  # 429 = rate limit da conta free (poucas req/min): espera e tenta 1x mais
+                  if code == 429 and try_num == 1:
+                      time.sleep(20)
+                      continue
+                  break
+
+              if not passed:
+                  log(f"PULADO - crowllm/{m} -> {last_reason}")
+              time.sleep(4)
+
+          if not ok_ids:
+              log("Nenhum modelo $0 da CrowLLM passou no teste de ferramentas nesta chave (verifique se a chave começa com sk- do crowllm.com e se o grupo free da sua conta está liberado).")
+              print("::error::Nenhum modelo gratuito ($0) da CrowLLM funcionou nesta execução.")
+              sys.exit(1)
+
+          # Escreve modelos para o loop do agente (formato OpenCode provedor/modelo)
+          attempt_entries = ["crowllm/" + m for m in ok_ids]
+          if len(attempt_entries) == 1:
+              attempt_entries.append(attempt_entries[0])
+          with open("/tmp/autofix/attempt_models.txt", "w") as f:
+              for a in attempt_entries:
+                  f.write(a + "\n")
+
+          # Só registra no OpenCode os modelos que passaram E são $0 confirmados (dupla trava)
+          cfg_path = "/tmp/autofix/opencode_config.json"
+          with open(cfg_path) as f:
+              cfg = json.load(f)
+          cfg["providers"] = {
+              "crowllm": {
+                  "package": "@opencode/ai/providers/openai-compatible",
+                  "env": ["CROWLLM_API_KEY"],
+                  "settings": {"baseURL": "https://crowllm.com/v1"},
+                  "models": {
+                      m: {
+                          "name": m,
+                          "limit": {"context": 128000, "output": 16384},
+                          "capabilities": {"tools": True}
+                      }
+                      for m in ok_ids
+                  }
+              }
+          }
+          with open(cfg_path, "w") as f:
+              json.dump(cfg, f)
+
+          with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as f:
+              f.write("### Preflight CrowLLM OK\n")
+              for line in summary:
+                  f.write("- " + line + "\n")
+          PY
+          elif [ "$PROVIDER" = "gemini" ]; then
+            if [ -z "${GEMINI_API_KEY:-}" ]; then
+              echo "::error::Secret AUTOFIX_GEMINI_API_KEY está vazio ou não está acessível neste workflow."
+              exit 1
+            fi
+
+            python3 - <<'PY'
           import json
           body = {
               "contents": [{"role": "user", "parts": [{"text": "Use a ferramenta read_file para ler README.md."}]}],
@@ -152,17 +395,17 @@ jobs:
               json.dump(body, f)
           PY
 
-          CODE=$(curl -sS --max-time 25 -o /tmp/autofix/models.json -w "%{http_code}" \
-            -H "x-goog-api-key: $GEMINI_API_KEY" \
-            "https://generativelanguage.googleapis.com/v1beta/models?pageSize=200" || true)
+            CODE=$(curl -sS --max-time 25 -o /tmp/autofix/models.json -w "%{http_code}" \
+              -H "x-goog-api-key: $GEMINI_API_KEY" \
+              "https://generativelanguage.googleapis.com/v1beta/models?pageSize=200" || true)
 
-          if [ "$CODE" != "200" ]; then
-            echo "::error::Chave AUTOFIX_GEMINI_API_KEY foi recusada pela Gemini API (HTTP $CODE)."
-            exit 1
-          fi
+            if [ "$CODE" != "200" ]; then
+              echo "::error::Chave AUTOFIX_GEMINI_API_KEY foi recusada pela Gemini API (HTTP $CODE)."
+              exit 1
+            fi
 
-          : > /tmp/autofix/preflight_summary.txt
-          python3 - <<'PY'
+            : > /tmp/autofix/preflight_summary.txt
+            python3 - <<'PY'
           import os
           override = os.environ.get("MODEL_OVERRIDE", "").strip()
           if override:
@@ -187,47 +430,59 @@ jobs:
           print("Candidatos OpenCode validos a testar:", ", ".join(candidates))
           PY
 
-          COUNT=0
-          : > /tmp/autofix/attempt_models.txt
-          while IFS= read -r M; do
-            [ -n "$M" ] || continue
-            if [ "$COUNT" -ge 3 ]; then
-              break
-            fi
-            PING_CODE=$(curl -sS --max-time 30 -o /tmp/autofix/ping_resp.json -w "%{http_code}" \
-              -X POST \
-              -H "Content-Type: application/json" \
-              -H "x-goog-api-key: $GEMINI_API_KEY" \
-              --data-binary @/tmp/autofix/ping_req.json \
-              "https://generativelanguage.googleapis.com/v1beta/models/$M:generateContent" || true)
-            if [ "$PING_CODE" = "200" ]; then
-              echo "OK - Modelo com tool-calling OK: google/$M" | tee -a /tmp/autofix/preflight_summary.txt
-              echo "google/$M" >> /tmp/autofix/attempt_models.txt
-              COUNT=$((COUNT + 1))
-            else
-              REASON=$(python3 -c 'import json; print(str(json.load(open("/tmp/autofix/ping_resp.json")).get("error",{}).get("message",""))[:140])' 2>/dev/null || true)
-              echo "PULADO - google/$M falhou (HTTP $PING_CODE): $REASON" | tee -a /tmp/autofix/preflight_summary.txt
-            fi
-          done < /tmp/autofix/candidates.txt
+            COUNT=0
+            : > /tmp/autofix/attempt_models.txt
+            while IFS= read -r M; do
+              [ -n "$M" ] || continue
+              if [ "$COUNT" -ge 3 ]; then
+                break
+              fi
+              rm -f /tmp/autofix/ping_resp.json
+              PING_CODE=$(curl -sS --max-time 30 -o /tmp/autofix/ping_resp.json -w "%{http_code}" \
+                -X POST \
+                -H "Content-Type: application/json" \
+                -H "x-goog-api-key: $GEMINI_API_KEY" \
+                --data-binary @/tmp/autofix/ping_req.json \
+                "https://generativelanguage.googleapis.com/v1beta/models/$M:generateContent" || true)
+              if [ "$PING_CODE" = "200" ]; then
+                echo "OK - Modelo com tool-calling OK: google/$M" | tee -a /tmp/autofix/preflight_summary.txt
+                echo "google/$M" >> /tmp/autofix/attempt_models.txt
+                COUNT=$((COUNT + 1))
+              else
+                REASON=$(python3 -c 'import json; print(str(json.load(open("/tmp/autofix/ping_resp.json")).get("error",{}).get("message",""))[:140])' 2>/dev/null || true)
+                echo "PULADO - google/$M falhou (HTTP $PING_CODE): $REASON" | tee -a /tmp/autofix/preflight_summary.txt
+              fi
+            done < /tmp/autofix/candidates.txt
 
-          if [ "$COUNT" -eq 0 ]; then
-            echo "::error::Nenhum modelo candidato respondeu com tool-calling nesta chave."
+            if [ "$COUNT" -eq 0 ]; then
+              echo "::error::Nenhum modelo candidato respondeu com tool-calling nesta chave."
+              exit 1
+            fi
+            if [ "$COUNT" -eq 1 ]; then
+              head -n 1 /tmp/autofix/attempt_models.txt >> /tmp/autofix/attempt_models.txt
+            fi
+
+            {
+              echo "### Preflight Gemini OK"
+              cat /tmp/autofix/preflight_summary.txt
+            } >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "::error::PROVIDER desconhecido: $PROVIDER"
             exit 1
           fi
-          if [ "$COUNT" -eq 1 ]; then
-            head -n 1 /tmp/autofix/attempt_models.txt >> /tmp/autofix/attempt_models.txt
-          fi
-
-          echo "### Preflight OK" >> "$GITHUB_STEP_SUMMARY"
-          cat /tmp/autofix/preflight_summary.txt >> "$GITHUB_STEP_SUMMARY"
 
       - name: Agente (OpenCode) + guardas + testes
         id: agent
-        timeout-minutes: 30
+        timeout-minutes: 42
         env:
           GEMINI_API_KEY: ${{ secrets.AUTOFIX_GEMINI_API_KEY }}
+          CROWLLM_DIRECT_KEY: ${{ secrets.CROWLLM_API_KEY }}
         run: |
           set -uo pipefail
+          if [ "$PROVIDER" = "crowllm" ]; then
+            export CROWLLM_API_KEY="${CROWLLM_DIRECT_KEY:-$GEMINI_API_KEY}"
+            unset GEMINI_API_KEY
+          fi
 
           guard_repo() {
             python3 - "$BASE_SHA" <<'PY'
@@ -320,7 +575,7 @@ jobs:
             } > "$PROMPT_FILE"
 
             set +e
-            timeout --signal=SIGKILL 5m env OPENCODE_CONFIG_CONTENT="$(cat /tmp/autofix/opencode_config.json)" \
+            timeout --signal=SIGKILL 12m env OPENCODE_CONFIG_CONTENT="$(cat /tmp/autofix/opencode_config.json)" \
               opencode run --standalone --agent build --auto --model "$SELECTED_MODEL" \
               "$(cat "$PROMPT_FILE")" > "/tmp/autofix/oc_$ATTEMPT.log" 2>&1
             OC_EXIT=$?
@@ -356,10 +611,10 @@ jobs:
             echo "Rodando go vet ./... e go test ./... (sem expor chaves de API ao teste)..."
             VLOG="/tmp/autofix/verify_$ATTEMPT.log"
             if (
-              unset GEMINI_API_KEY GOOGLE_API_KEY GOOGLE_GENERATIVE_AI_API_KEY AUTOFIX_GEMINI_API_KEY
+              unset GEMINI_API_KEY GOOGLE_API_KEY GOOGLE_GENERATIVE_AI_API_KEY AUTOFIX_GEMINI_API_KEY CROWLLM_API_KEY CROWLLM_DIRECT_KEY
               go vet ./...
             ) > "$VLOG" 2>&1 && (
-              unset GEMINI_API_KEY GOOGLE_API_KEY GOOGLE_GENERATIVE_AI_API_KEY AUTOFIX_GEMINI_API_KEY
+              unset GEMINI_API_KEY GOOGLE_API_KEY GOOGLE_GENERATIVE_AI_API_KEY AUTOFIX_GEMINI_API_KEY CROWLLM_API_KEY CROWLLM_DIRECT_KEY
               timeout 10m go test -timeout=8m ./...
             ) >> "$VLOG" 2>&1; then
               PASSED=1
@@ -466,15 +721,18 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           REDACT_SECRET: ${{ secrets.AUTOFIX_GEMINI_API_KEY }}
+          REDACT_SECRET_2: ${{ secrets.CROWLLM_API_KEY }}
         run: |
           python3 - <<'PY'
           import os, re, subprocess
 
           def scrub(text):
-              secret = os.environ.get("REDACT_SECRET", "")
-              if secret:
-                  text = text.replace(secret, "***REDACTED***")
+              for env_k in ("REDACT_SECRET", "REDACT_SECRET_2"):
+                  secret = os.environ.get(env_k, "")
+                  if secret:
+                      text = text.replace(secret, "***REDACTED***")
               text = re.sub(r"AIza[\w\-]{20,}", "***REDACTED***", text)
+              text = re.sub(r"sk-[A-Za-z0-9_\-]{20,}", "***REDACTED***", text)
               text = re.sub(r"ghp_[A-Za-z0-9]{20,}", "***REDACTED***", text)
               text = re.sub(r"github_pat_[A-Za-z0-9_]{20,}", "***REDACTED***", text)
               return text
@@ -489,6 +747,7 @@ jobs:
           lines = [
               "### AutoFix (OpenCode) — Relatório técnico",
               f"- Branch base: `{os.environ.get('BASE_BRANCH', '')}`",
+              readf("/tmp/autofix/provider_info.txt"),
               "Modelos por tentativa:\n```text\n" + readf("/tmp/autofix/models_used.txt") + "```",
               "Preflight (aceitos/rejeitados):\n```text\n" + readf("/tmp/autofix/preflight_summary.txt") + "```",
               "",
