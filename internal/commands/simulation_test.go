@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net/http"
 	"strings"
 	"testing"
 
@@ -11,7 +12,6 @@ import (
 	"nyxbot-go/internal/db"
 
 	"go.mau.fi/whatsmeow"
-	"go.mau.fi/whatsmeow/proto/waE2E"
 	"go.mau.fi/whatsmeow/types"
 	"go.mau.fi/whatsmeow/types/events"
 )
@@ -40,9 +40,15 @@ var safeSimulationAllowlist = map[string]struct{}{
 
 var (
 	errSimulationNotAllowlisted = errors.New("command is outside the safe simulation allowlist")
-	errSimulationPermission    = errors.New("command denied by simulated permissions")
-	errSimulationExternalCall  = errors.New("external service is disabled in simulation")
+	errSimulationPermission     = errors.New("command denied by simulated permissions")
+	errSimulationExternalCall   = errors.New("external service is disabled in simulation")
 )
+
+type blockedSimulationTransport struct{}
+
+func (blockedSimulationTransport) RoundTrip(*http.Request) (*http.Response, error) {
+	return nil, errSimulationExternalCall
+}
 
 type simulatedAction struct {
 	kind        string
@@ -186,6 +192,11 @@ func newCommandSimulation(t *testing.T) *commandSimulation {
 	// db.Open consults DATABASE_URL. Blank it explicitly so this harness can
 	// only open SQLite under t.TempDir, even when CI has production credentials.
 	t.Setenv("DATABASE_URL", "")
+	// Commands using the shared HTTP helper fail closed instead of reaching
+	// external services if a reviewed handler changes unexpectedly.
+	previousHTTPClient := httpClient
+	httpClient = &http.Client{Transport: blockedSimulationTransport{}}
+	t.Cleanup(func() { httpClient = previousHTTPClient })
 
 	database, err := db.Open(t.TempDir())
 	if err != nil {
@@ -225,27 +236,27 @@ func (s *commandSimulation) newContext(index int, tc commandSimulationCase) (*Co
 			DailyMin: 50,
 			DailyMax: 50,
 		},
-		Niveis: config.NiveisConfig{XpBase: 100, Multiplicador: 1.35},
+		Niveis:  config.NiveisConfig{XpBase: 100, Multiplicador: 1.35},
 		RootDir: s.rootDir,
 	}
 	ctx := &Context{
-		Bot:          bot,
-		DB:           s.database,
-		Config:       cfg,
-		Registry:     s.registry,
-		From:         from,
-		Sender:       sender,
-		PermSender:   sender,
-		PushName:     "Usuário de teste",
-		IsGroup:      tc.isGroup,
-		IsAdmin:      tc.isAdmin,
-		IsBotAdmin:   tc.isBotAdmin,
-		Prefix:       cfg.Prefix,
-		CmdName:      tc.command,
-		Args:         append([]string(nil), tc.args...),
-		Q:            tc.query,
-		Body:         strings.TrimSpace(cfg.Prefix + tc.command + " " + tc.query),
-		ScopeID:      from.String(),
+		Bot:        bot,
+		DB:         s.database,
+		Config:     cfg,
+		Registry:   s.registry,
+		From:       from,
+		Sender:     sender,
+		PermSender: sender,
+		PushName:   "Usuário de teste",
+		IsGroup:    tc.isGroup,
+		IsAdmin:    tc.isAdmin,
+		IsBotAdmin: tc.isBotAdmin,
+		Prefix:     cfg.Prefix,
+		CmdName:    tc.command,
+		Args:       append([]string(nil), tc.args...),
+		Q:          tc.query,
+		Body:       strings.TrimSpace(cfg.Prefix + tc.command + " " + tc.query),
+		ScopeID:    from.String(),
 	}
 	return ctx, bot
 }

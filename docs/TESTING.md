@@ -19,7 +19,7 @@ go test ./...
 ## Limites de segurança
 
 - `BotAPI` é substituída por um mock: respostas, mensagens, imagens, reações, moderação e reinício são apenas registrados em memória; nada é enviado ao WhatsApp.
-- `Raw()` retorna `nil`. Chamadas externas de IA/voz e consulta de grupo são desativadas no mock.
+- `Raw()` retorna `nil`. Chamadas externas de IA/voz e consulta de grupo são desativadas no mock; o cliente HTTP compartilhado usa um transporte que sempre falha. As chamadas diretas a clientes HTTP, `net.Dial` ou subprocessos continuam fora da allowlist.
 - `DATABASE_URL` é sobrescrita para vazio pelo teste; o SQLite é criado em `t.TempDir()` e descartado ao final. Configuração e credenciais reais não são carregadas.
 - Os cenários exercitam handlers aprovados, inclusive estado econômico e algumas configurações de grupo, somente sobre essa base efêmera. Mídia de saída é gerada em memória e capturada pelo mock.
 - A allowlist é intencionalmente restrita e revisada manualmente. Handlers que fazem HTTP direto, subprocessos, operações `Raw()` do WhatsApp, timers/goroutines, broadcasts, downloads ou ações destrutivas não são executados pelo harness. Uma nova entrada exige revisar o caminho inteiro do handler antes de adicioná-la.
