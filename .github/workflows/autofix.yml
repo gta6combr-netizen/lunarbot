@@ -75,10 +75,6 @@ jobs:
 
       - name: Preparar relatório, modo e regras de permissão
         id: prep
-        env:
-          CROWLLM_SECRET: ${{ secrets.CROWLLM_API_KEY }}
-          GEMINI_SECRET: ${{ secrets.AUTOFIX_GEMINI_API_KEY }}
-          INPUT_PROVIDER: ${{ inputs.provider }}
         run: |
           set -euo pipefail
           mkdir -p /tmp/autofix
@@ -158,6 +154,9 @@ jobs:
           INPUT_CREATE_PR: ${{ inputs.create_pr }}
           COMMIT_MSG: ${{ github.event.head_commit.message }}
           REF_NAME: ${{ github.ref_name }}
+          CROWLLM_SECRET: ${{ secrets.CROWLLM_API_KEY }}
+          GEMINI_SECRET: ${{ secrets.AUTOFIX_GEMINI_API_KEY }}
+          INPUT_PROVIDER: ${{ inputs.provider }}
 
       - name: Preflight — validar chave e escolher modelo grátis disponível
         timeout-minutes: 10
