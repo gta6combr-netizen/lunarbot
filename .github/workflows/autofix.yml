@@ -43,6 +43,7 @@ jobs:
     permissions:
       contents: write
       pull-requests: write
+      checks: write
 
     steps:
       - name: Checkout (sem credencial do Git salva)
@@ -316,13 +317,14 @@ jobs:
             } > "$PROMPT_FILE"
 
             set +e
-            timeout --signal=SIGKILL 9m env OPENCODE_CONFIG_CONTENT="$(cat /tmp/autofix/opencode_config.json)" \
+            timeout --signal=SIGKILL 6m env OPENCODE_CONFIG_CONTENT="$(cat /tmp/autofix/opencode_config.json)" \
               opencode run --standalone --agent build --auto --model "$SELECTED_MODEL" \
               "$(cat "$PROMPT_FILE")" > "/tmp/autofix/oc_$ATTEMPT.log" 2>&1
             OC_EXIT=$?
             set -e
 
             echo "OpenCode terminou com exit=$OC_EXIT na tentativa $ATTEMPT. Saída final:"
+            echo "$OC_EXIT" > "/tmp/autofix/oc_exit_$ATTEMPT.txt"
             tail -n 60 "/tmp/autofix/oc_$ATTEMPT.log" || true
 
             set +e
@@ -330,6 +332,7 @@ jobs:
             GCODE=$?
             set -e
             cat /tmp/autofix/guard.log
+            cp /tmp/autofix/guard.log "/tmp/autofix/guard_$ATTEMPT.log" 2>/dev/null || true
 
             if [ "$GCODE" = "42" ]; then
               echo "::error::Agente violou a regra de arquivos permitidos. Interrompendo sem abrir PR."
@@ -348,21 +351,22 @@ jobs:
             done < /tmp/autofix/changed_files.txt
 
             echo "Rodando go vet ./... e go test ./... (sem expor chaves de API ao teste)..."
+            VLOG="/tmp/autofix/verify_$ATTEMPT.log"
             if (
               unset GEMINI_API_KEY GOOGLE_API_KEY GOOGLE_GENERATIVE_AI_API_KEY AUTOFIX_GEMINI_API_KEY
               go vet ./...
-            ) > /tmp/autofix/verify.log 2>&1 && (
+            ) > "$VLOG" 2>&1 && (
               unset GEMINI_API_KEY GOOGLE_API_KEY GOOGLE_GENERATIVE_AI_API_KEY AUTOFIX_GEMINI_API_KEY
               timeout 10m go test -timeout=8m ./...
-            ) >> /tmp/autofix/verify.log 2>&1; then
+            ) >> "$VLOG" 2>&1; then
               PASSED=1
               echo "✅ go vet ./... e go test ./... passaram!"
-              tail -n 40 /tmp/autofix/verify.log
+              tail -n 40 "$VLOG"
               break
             else
               echo "Verificação externa falhou na tentativa $ATTEMPT:"
-              tail -n 60 /tmp/autofix/verify.log
-              tail -n 120 /tmp/autofix/verify.log > /tmp/autofix/feedback.txt
+              tail -n 60 "$VLOG"
+              tail -n 120 "$VLOG" > /tmp/autofix/feedback.txt
             fi
           done
 
@@ -453,3 +457,93 @@ jobs:
           echo "✅ Pull Request criado: $PR_URL"
           echo "### Pull Request aberto para revisão" >> "$GITHUB_STEP_SUMMARY"
           echo "- $PR_URL" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Publicar relatório resumido no Check Run (diagnóstico legível)
+        if: always()
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REDACT_SECRET: ${{ secrets.AUTOFIX_GEMINI_API_KEY }}
+        run: |
+          python3 - <<'PY'
+          import os, re, subprocess
+
+          def scrub(text):
+              secret = os.environ.get("REDACT_SECRET", "")
+              if secret:
+                  text = text.replace(secret, "***REDACTED***")
+              text = re.sub(r"AIza[\w\-]{20,}", "***REDACTED***", text)
+              text = re.sub(r"ghp_[A-Za-z0-9]{20,}", "***REDACTED***", text)
+              text = re.sub(r"github_pat_[A-Za-z0-9_]{20,}", "***REDACTED***", text)
+              return text
+
+          def readf(path):
+              try:
+                  with open(path, encoding="utf-8", errors="replace") as f:
+                      return f.read()
+              except Exception:
+                  return ""
+
+          lines = [
+              "### AutoFix (OpenCode) — Relatório técnico",
+              f"- Modelo: `{os.environ.get('SELECTED_MODEL', 'não selecionado')}`",
+              f"- Job conclusion: `create_pr={os.environ.get('CREATE_PR_MODE', '')}`",
+              "",
+          ]
+
+          for i in (1, 2):
+              oc = readf(f"/tmp/autofix/oc_{i}.log")
+              g = readf(f"/tmp/autofix/guard_{i}.log")
+              v = readf(f"/tmp/autofix/verify_{i}.log")
+              if not (oc or g or v):
+                  continue
+              code = readf(f"/tmp/autofix/oc_exit_{i}.txt").strip() or "?"
+              lines.append(f"#### Tentativa {i} (OpenCode exit={code})")
+              if oc:
+                  tail_oc = "\n".join(oc.splitlines()[-45:])[-6000:]
+                  lines.append("Saída OpenCode (final):\n```text\n" + tail_oc + "\n```")
+              if g:
+                  lines.append("Guarda:\n```text\n" + g[-2000:] + "\n```")
+              if v:
+                  lines.append("Testes:\n```text\n" + "\n".join(v.splitlines()[-45:])[-5000:] + "\n```")
+
+          try:
+              diff = subprocess.run(
+                  ["git", "diff", "--no-ext-diff", os.environ.get("BASE_SHA", "HEAD")],
+                  cwd=os.environ.get("GITHUB_WORKSPACE", "."), capture_output=True, text=True, timeout=20
+              ).stdout
+              if diff:
+                  lines.append("Diff gerado (trecho):\n```diff\n" + diff[:12000] + "\n```")
+          except Exception:
+              pass
+
+          summary = scrub("\n\n".join(lines))[:62000]
+          with open("/tmp/autofix/report_summary.md", "w") as f:
+              f.write(summary)
+          with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as f:
+              f.write(summary)
+          PY
+
+          python3 - <<'PY'
+          import json, os
+          summary = open("/tmp/autofix/report_summary.md").read()
+          payload = {
+              "name": "AutoFix Relatório",
+              "head_sha": os.environ["BASE_SHA"],
+              "status": "completed",
+              "conclusion": "neutral",
+              "output": {
+                  "title": "Resumo do agente AutoFix",
+                  "summary": summary[:65000],
+              },
+          }
+          with open("/tmp/autofix/check_payload.json", "w") as f:
+              json.dump(payload, f)
+          PY
+
+          curl -sS -o /tmp/autofix/check_resp.json -w "Check report HTTP %{http_code}\n" \
+            -X POST \
+            -H "Authorization: Bearer $GH_TOKEN" \
+            -H "Accept: application/vnd.github+json" \
+            -H "X-GitHub-Api-Version: 2022-11-28" \
+            --data-binary @/tmp/autofix/check_payload.json \
+            "https://api.github.com/repos/$GITHUB_REPOSITORY/check-runs" || true
