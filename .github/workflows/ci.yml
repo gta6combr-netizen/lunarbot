@@ -38,12 +38,20 @@ jobs:
           if [ "$status" -ne 0 ]; then
             while IFS= read -r line; do
               case "$line" in
-                *"FAIL"*|*"Error"*|*"expected"*|*"unexpected"*|*"panic:"*)
+                *"FAIL"*|*"Error"*|*"expected"*|*"unexpected"*|*"panic:"*|*"simulation_test.go:"*)
                   safe=$(printf '%s' "$line" | sed 's/%/%25/g; s/\r/%0D/g; s/\n/%0A/g')
                   echo "::error title=Test failure::$safe"
                   ;;
               esac
             done < /tmp/go-test-output.txt
+          else
+            go test -v ./internal/commands -run '^TestSafeCommandSimulation$' > /tmp/simulation-output.txt 2>&1
+            grep 'SIMULATION SUMMARY:' /tmp/simulation-output.txt | while IFS= read -r line; do
+              echo "::notice title=Safe simulation coverage::$line"
+            done
+            grep 'Handlers não executados' /tmp/simulation-output.txt | while IFS= read -r line; do
+              echo "::notice title=Not covered by safe simulation::$line"
+            done
           fi
           exit "$status"
 

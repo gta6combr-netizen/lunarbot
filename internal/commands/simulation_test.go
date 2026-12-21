@@ -416,9 +416,9 @@ func TestSafeCommandSimulation(t *testing.T) {
 		{name: "flashcard", command: "flashcard", wantText: "1 conceito por cartão"},
 		{name: "juros", command: "juros", wantText: "M = C"},
 		{name: "reserva", command: "reserva", wantText: "6 meses"},
-		{name: "regra503020", command: "regra503020", wantText: "50/30/20"},
+		{name: "regra503020", command: "regra503020", wantText: "50% essenciais"},
 		{name: "botinfo", command: "botinfo", wantText: "Lunar Bot Go"},
-		{name: "criador", command: "criador", wantText: "Créditos"},
+		{name: "criador", command: "criador", wantText: "Base original NyxBot V2"},
 		{
 			name: "antiimg altera somente o banco temporário", command: "antiimg", query: "1", isGroup: true, isAdmin: true,
 			wantText: "Ativado", verify: func(t *testing.T, ctx *Context, _ *simulationBot) {
