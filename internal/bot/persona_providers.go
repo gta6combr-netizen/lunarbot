@@ -173,6 +173,17 @@ func (c *Client) callTokenHarborChatWithImage(systemPrompt string, hist []struct
 	return "", lastErr
 }
 
+// outputLimitFinishReason identifies provider responses that stopped because
+// the generated output reached its token limit, rather than finishing normally.
+func outputLimitFinishReason(reason string) bool {
+	switch strings.ToLower(strings.TrimSpace(reason)) {
+	case "max_tokens", "length":
+		return true
+	default:
+		return false
+	}
+}
+
 // openAIChatWithImage sends an OpenAI-compatible chat request. The base URL is
 // validated to be http/https on a public host before any request is made.
 func (c *Client) openAIChatWithImage(provider, baseURL, apiKey, model, systemPrompt string, hist []struct{ Role, Text string }, userMsg string, imgData []byte, imgMime string) (string, error) {
@@ -222,12 +233,19 @@ func (c *Client) openAIChatWithImage(provider, baseURL, apiKey, model, systemPro
 			Message struct {
 				Content string `json:"content"`
 			} `json:"message"`
+			FinishReason string `json:"finish_reason"`
 		} `json:"choices"`
 	}
 	if err := json.Unmarshal(raw, &parsed); err != nil {
 		return "", err
 	}
-	if len(parsed.Choices) == 0 || strings.TrimSpace(parsed.Choices[0].Message.Content) == "" {
+	if len(parsed.Choices) == 0 {
+		return "", fmt.Errorf("%s empty response", provider)
+	}
+	if outputLimitFinishReason(parsed.Choices[0].FinishReason) {
+		return "", fmt.Errorf("%s response reached output token limit", provider)
+	}
+	if strings.TrimSpace(parsed.Choices[0].Message.Content) == "" {
 		return "", fmt.Errorf("%s empty response", provider)
 	}
 	return strings.TrimSpace(parsed.Choices[0].Message.Content), nil
@@ -380,6 +398,7 @@ func (c *Client) callGeminiModels(payload map[string]any) (string, bool, error) 
 						Thought bool   `json:"thought"`
 					} `json:"parts"`
 				} `json:"content"`
+				FinishReason     string                    `json:"finishReason"`
 				GroundingMetadata *geminiGroundingMetadata `json:"groundingMetadata"`
 			} `json:"candidates"`
 		}
@@ -387,7 +406,16 @@ func (c *Client) callGeminiModels(payload map[string]any) (string, bool, error) 
 			lastErr = err
 			continue
 		}
-		if len(parsed.Candidates) == 0 || len(parsed.Candidates[0].Content.Parts) == 0 {
+		if len(parsed.Candidates) == 0 {
+			lastErr = fmt.Errorf("%s empty candidates", model)
+			continue
+		}
+		if outputLimitFinishReason(parsed.Candidates[0].FinishReason) {
+			lastErr = fmt.Errorf("%s response reached output token limit", model)
+			logger.Yellow("[Lunar Model] %s hit maxOutputTokens; trying next model", model)
+			continue
+		}
+		if len(parsed.Candidates[0].Content.Parts) == 0 {
 			lastErr = fmt.Errorf("%s empty candidates", model)
 			continue
 		}

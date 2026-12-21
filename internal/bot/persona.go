@@ -196,6 +196,7 @@ var (
 	aiMassMentionNegationRE    = regexp.MustCompile(`(?i)\b(?:nao|nunca|nem|sem)\b|\b(?:pare|para|deixa)\s+de\b`)
 	aiContextResetVerbRE       = regexp.MustCompile(`(?i)\b(?:limpar|limpa|limpe|apagar|apaga|apague|resetar|reseta|resete|reiniciar|reinicia|reinicie|zerar|zera|esquecer|esquece|esqueca)\b`)
 	aiContextResetTargetRE     = regexp.MustCompile(`(?i)\b(?:contexto|historico|memoria|conversa)\b`)
+	lunarDanglingEndingRE      = regexp.MustCompile(`(?i)\s+(?:e|ou|mas|porque|que|se|quando|de|do|da|dos|das|com|sem|para|pra|por|em|no|na|num|numa|ao|aos|pela|pelo|pelas|pelos)\s*$`)
 	aiCmdTagRE                 = regexp.MustCompile(`\[CMD:([a-zA-Z0-9_.-]+)(?:\s+([^\]]+))?\]`)
 	aiMemTagRE                 = regexp.MustCompile(`\[MEM:([^\]]+)\]`)
 	aiChatMemTagRE             = regexp.MustCompile(`\[MEMCHAT:([^\]]+)\]`)
@@ -307,6 +308,29 @@ func aiCommandRejectionReply(cmdName string) string {
 
 func aiLunarContextResetAllowed(isGroup, isAdmin, isDono bool) bool {
 	return isGroup && (isAdmin || isDono)
+}
+
+// closeDanglingLunarReply removes a trailing connector/preposition left by an
+// interrupted generation, so the bot does not publish an obviously unfinished
+// thought such as "...comando junto ou".
+func closeDanglingLunarReply(reply string) string {
+	trimmed := strings.TrimSpace(reply)
+	ending := lunarDanglingEndingRE.FindStringIndex(trimmed)
+	if ending == nil {
+		return reply
+	}
+	completed := strings.TrimRight(strings.TrimSpace(trimmed[:ending[0]]), ",;:- ")
+	if completed == "" {
+		return reply
+	}
+	var last rune
+	for _, r := range completed {
+		last = r
+	}
+	if strings.ContainsRune(".!?…", last) {
+		return completed
+	}
+	return completed + "."
 }
 
 // parseNaturalCommand extracts a bot command from natural language when Lunar is addressed without a prefix.
@@ -724,6 +748,11 @@ func (c *Client) replyAsLunar(evt *events.Message, senderName, body string, isDo
 				}
 			}
 		}
+	}
+
+	if closedReply := closeDanglingLunarReply(reply); closedReply != reply {
+		logger.Yellow("[Lunar Reply] removed unfinished trailing connector")
+		reply = closedReply
 	}
 
 	if c.db != nil && reply != "" {
@@ -1465,10 +1494,10 @@ func (c *Client) askLunarGemini(chatID, senderJID, senderName, body string, isDo
 		},
 		"contents": contents,
 		"generationConfig": map[string]any{
-			// WhatsApp replies are usually short; lower randomness and a sane
-			// output ceiling improve focus and avoid spending time on rambles.
+			// Gemini 3 may spend part of the output budget on internal reasoning.
+			// Leave enough headroom for the visible answer so it is not cut mid-sentence.
 			"temperature":     0.4,
-			"maxOutputTokens": 512,
+			"maxOutputTokens": 1024,
 		},
 	}
 	// Use Gemini's native grounding only when external providers returned no

@@ -221,6 +221,40 @@ func TestExplicitLunarContextResetRequest(t *testing.T) {
 	}
 }
 
+func TestCloseDanglingLunarReply(t *testing.T) {
+	for _, tc := range []struct {
+		input string
+		want  string
+	}{
+		{
+			input: "vixe vida, às vezes eu posso dar uma confundida se muita gente mandar comando junto ou",
+			want:  "vixe vida, às vezes eu posso dar uma confundida se muita gente mandar comando junto.",
+		},
+		{input: "Lunar responde em uma frase completa.", want: "Lunar responde em uma frase completa."},
+		{input: "O que?", want: "O que?"},
+	} {
+		if got := closeDanglingLunarReply(tc.input); got != tc.want {
+			t.Errorf("closeDanglingLunarReply(%q) = %q, want %q", tc.input, got, tc.want)
+		}
+	}
+}
+
+func TestOutputLimitFinishReason(t *testing.T) {
+	for _, tc := range []struct {
+		reason string
+		want   bool
+	}{
+		{reason: "MAX_TOKENS", want: true},
+		{reason: "length", want: true},
+		{reason: "STOP", want: false},
+		{reason: "", want: false},
+	} {
+		if got := outputLimitFinishReason(tc.reason); got != tc.want {
+			t.Errorf("outputLimitFinishReason(%q) = %v, want %v", tc.reason, got, tc.want)
+		}
+	}
+}
+
 func TestLunarContextResetAuthorization(t *testing.T) {
 	for _, tc := range []struct {
 		name    string
