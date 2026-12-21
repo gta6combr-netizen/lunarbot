@@ -44,8 +44,12 @@ func (c *Client) handleGroupInfo(evt *events.GroupInfo) {
 		// Blacklist check
 		if c.db.IsBlacklisted(gid, pn.String()) || c.db.IsBlacklisted(gid, jid.String()) {
 			logger.Yellow("⛔ Blacklist: removendo %s de %s", pn.String(), gid)
-			_, _ = c.wa.UpdateGroupParticipants(context.Background(), evt.JID, []types.JID{jid}, whatsmeow.ParticipantChangeRemove)
-			_ = c.SendText(evt.JID, fmt.Sprintf("⛔ @%s está na blacklist e foi removido.", pn.User), jid.String())
+			if _, err := c.wa.UpdateGroupParticipants(context.Background(), evt.JID, []types.JID{jid}, whatsmeow.ParticipantChangeRemove); err != nil {
+				logger.Red("⛔ Blacklist: falha ao remover %s de %s: %v", pn.String(), gid, err)
+				_ = c.SendText(evt.JID, fmt.Sprintf("⚠️ @%s está na blacklist, mas não consegui removê-lo. Verifique se o bot é administrador do grupo.", pn.User), jid.String())
+			} else {
+				_ = c.SendText(evt.JID, fmt.Sprintf("⛔ @%s está na blacklist e foi removido.", pn.User), jid.String())
+			}
 			continue
 		}
 

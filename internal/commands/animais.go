@@ -95,12 +95,12 @@ func animalByID(ctx *Context, kind string) (*db.Animal, bool) {
 	}
 	id, err := strconv.ParseInt(strings.TrimPrefix(arg, "#"), 10, 64)
 	if err != nil || id <= 0 {
-		_ = ctx.Reply("❗ Informe o número do animal. Veja com *." + animalKindLabel(kind) + "s* ou *." + "meu" + animalKindLabel(kind) + "*.")
+		logErr("Reply", ctx.Reply("❗ Informe o número do animal. Veja com *."+animalKindLabel(kind)+"s* ou *."+"meu"+animalKindLabel(kind)+"*."))
 		return nil, false
 	}
 	a := ctx.DB.GetAnimal(strconv.FormatInt(id, 10), ctx.PermSender.String())
 	if a == nil || a.Kind != kind {
-		_ = ctx.Reply("❗ Você não tem esse " + animalKindLabel(kind) + ".")
+		logErr("Reply", ctx.Reply("❗ Você não tem esse "+animalKindLabel(kind)+"."))
 		return nil, false
 	}
 	return a, true

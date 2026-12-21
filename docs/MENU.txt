@@ -1,3 +1,8 @@
+# REFERÊNCIA — não é gerado automaticamente.
+# O menu exibido pelo bot é montado em runtime por renderMenuText()
+# (internal/commands/menu.go) a partir do registry de comandos; use `.menu`
+# no WhatsApp como fonte da verdade. Este arquivo é um snapshot curado.
+
 ━━━〔 Lunar Bot 〕━━━⬣
 ┃ 👤 Usuário: {usuario}
 ┃ 📅 {data} • ⏰ {hora}
@@ -209,7 +214,6 @@
 ┣⟫ 📺 Série → .serie
 ┣⟫ 🐉 Pokémon → .pokemon
 ┣⟫ 🎵 Que música? → .quemusica
-┣⟫ 🎤 Transcrever áudio → .transcrever
 ┣⟫ 🌍 Traduzir → .traduzir
 ┣⟫ 📝 Resumir conversa → .resumir
 ┣⟫ 💡 Fato curioso → .fato
@@ -269,6 +273,7 @@
 ┣⟫ 📌 Marcar todos → .marcar
 ┣⟫ 🤫 Hidetag → .hidetag
 ┣⟫ 🧹 Limpar chat → .limpar
+┣⟫ 🧠 Reiniciar contexto da Lunar → .limparcontexto (admin)
 ┣⟫ 🔗 Link do grupo → .link
 ┣⟫ ♻️ Revogar link → .revogar
 ┣⟫ 👑 Promover → .promover

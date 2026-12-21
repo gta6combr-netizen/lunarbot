@@ -91,6 +91,63 @@ func TestDBLifecycle(t *testing.T) {
 	}
 }
 
+func TestClearLunarContextResetsOnlyTheCurrentChat(t *testing.T) {
+	d, err := Open(t.TempDir())
+	if err != nil {
+		t.Fatalf("Open failed: %v", err)
+	}
+	defer d.Close()
+
+	groupID := "120363000000000001@g.us"
+	otherGroupID := "120363000000000002@g.us"
+	userID := "5522999999999@s.whatsapp.net"
+	d.AppendLunarHistory(groupID, "user", "mensagem do grupo", 10)
+	d.AppendLunarHistory(groupID, "model", "resposta da Lunar", 10)
+	d.AppendLunarHistory(otherGroupID, "user", "outro grupo", 10)
+	for scope, fact := range map[string]string{
+		"chat:" + groupID:      "memória compartilhada deste grupo",
+		"chat:" + otherGroupID: "memória compartilhada do outro grupo",
+		"user:" + userID:       "memória pessoal do usuário",
+	} {
+		if err := d.AddLunarMemory(scope, fact); err != nil {
+			t.Fatalf("AddLunarMemory(%q) failed: %v", scope, err)
+		}
+	}
+
+	if _, _, err := d.ClearLunarContext("  "); err == nil {
+		t.Fatal("ClearLunarContext must reject an empty chat ID")
+	}
+	if got := len(d.GetLunarHistory(groupID, 10)); got != 2 {
+		t.Fatalf("empty chat ID unexpectedly touched group history: %d messages remain", got)
+	}
+	if got := len(d.GetLunarMemories("chat:"+groupID, 10)); got != 1 {
+		t.Fatalf("empty chat ID unexpectedly touched shared memories: %d remain", got)
+	}
+
+	historyDeleted, memoriesDeleted, err := d.ClearLunarContext(groupID)
+	if err != nil {
+		t.Fatalf("ClearLunarContext failed: %v", err)
+	}
+	if historyDeleted != 2 || memoriesDeleted != 1 {
+		t.Fatalf("deleted history=%d memories=%d, want 2 and 1", historyDeleted, memoriesDeleted)
+	}
+	if got := len(d.GetLunarHistory(groupID, 10)); got != 0 {
+		t.Fatalf("current group still has %d history messages", got)
+	}
+	if got := len(d.GetLunarMemories("chat:"+groupID, 10)); got != 0 {
+		t.Fatalf("current group still has %d shared memories", got)
+	}
+	if got := len(d.GetLunarHistory(otherGroupID, 10)); got != 1 {
+		t.Fatalf("reset touched another group's history: %d messages remain", got)
+	}
+	if got := len(d.GetLunarMemories("chat:"+otherGroupID, 10)); got != 1 {
+		t.Fatalf("reset touched another group's memories: %d remain", got)
+	}
+	if got := len(d.GetLunarMemories("user:"+userID, 10)); got != 1 {
+		t.Fatalf("reset touched personal memories: %d remain", got)
+	}
+}
+
 func TestAntifloodDefaultsOn(t *testing.T) {
 	d, err := Open(t.TempDir())
 	if err != nil {

@@ -9,10 +9,11 @@ import (
 )
 
 type Registry struct {
-	mu        sync.RWMutex
-	commands  map[string]*Command
-	aliases   map[string]string
-	cooldowns map[string]time.Time
+	mu                sync.RWMutex
+	commands          map[string]*Command
+	aliases           map[string]string
+	cooldowns         map[string]time.Time
+	lastCooldownSweep time.Time
 }
 
 func NewRegistry() *Registry {
@@ -124,8 +125,18 @@ func (r *Registry) CanRun(cmd *Command, ctx *Context) (bool, string) {
 	if !ctx.IsDono && cd > 0 {
 		ck := fmt.Sprintf("%s:%s", ctx.Sender.String(), cmd.Name)
 		r.mu.Lock()
-		until, ok := r.cooldowns[ck]
 		now := time.Now()
+		// Sweep expired entries occasionally so the map doesn't grow without
+		// bound (one key per user:command, for the process lifetime).
+		if now.Sub(r.lastCooldownSweep) > 5*time.Minute {
+			for k, until := range r.cooldowns {
+				if !now.Before(until) {
+					delete(r.cooldowns, k)
+				}
+			}
+			r.lastCooldownSweep = now
+		}
+		until, ok := r.cooldowns[ck]
 		if ok && now.Before(until) {
 			rem := int(until.Sub(now).Seconds()) + 1
 			r.mu.Unlock()

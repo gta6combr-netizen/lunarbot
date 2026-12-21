@@ -128,9 +128,22 @@ func registerAdmin(r *Registry) {
 
 	r.Register(&Command{
 		Name: "ban", Aliases: []string{"kick", "expulsar"}, Category: "admin",
-		Admin: true, NeedBotAdmin: true, OnlyGroup: true,
-		Description: "Remove um membro do grupo",
+		Admin:       true,
+		Description: "Remove um membro do grupo (o bot precisa ser admin); no PV, só o dono usa .ban <JID-do-grupo> <número-ou-JID-exato-do-alvo> e o bot também precisa ser admin no destino",
+		Usage:       ".ban <menção|número> (no grupo) | .ban <JID-do-grupo> <número-ou-JID-do-alvo> (no PV do dono)",
 		Execute: func(ctx *Context) error {
+			if !ctx.IsGroup {
+				if !ctx.IsDono {
+					return ctx.Reply("🔒 Apenas o dono do bot pode solicitar uma expulsão pelo privado.")
+				}
+				return executeOwnerPrivateBan(ctx)
+			}
+
+			// Preserve the existing group command: an admin (or the bot owner)
+			// may request it, but the bot itself must be an admin in this group.
+			if !ctx.IsBotAdmin {
+				return ctx.Reply("🤖 Preciso ser admin do grupo para remover alguém.")
+			}
 			target := resolveTarget(ctx)
 			if target.IsEmpty() {
 				return ctx.Reply("❗ Marque, responda ou informe o número de quem deseja remover.")
@@ -328,7 +341,7 @@ func registerAdmin(r *Registry) {
 
 	r.Register(&Command{
 		Name: "blacklist", Category: "admin", Admin: true, OnlyGroup: true,
-		Description: "Gerencia blacklist do grupo (.blacklist add/del/list @user)",
+		Description: "Gerencia a blacklist do grupo; add registra e tenta remover o membro (o bot precisa ser admin)",
 		Execute: func(ctx *Context) error {
 			sub := ""
 			if len(ctx.Args) > 0 {
@@ -361,11 +374,19 @@ func registerAdmin(r *Registry) {
 				if raw := ctx.Bot.Raw(); raw != nil && raw.Store != nil && raw.Store.ID != nil && target.User == raw.Store.ID.User {
 					return ctx.Reply("❗ Marque ou informe o número da pessoa (não posso me colocar na blacklist).")
 				}
-				_ = ctx.DB.AddBlacklist(ctx.From.String(), target.String(), "blacklist", ctx.Sender.String())
-				if ctx.IsBotAdmin {
-					_, _ = ctx.Bot.Raw().UpdateGroupParticipants(context.Background(), ctx.From, []types.JID{target}, whatsmeow.ParticipantChangeRemove)
+				if err := ctx.DB.AddBlacklist(ctx.From.String(), target.String(), "blacklist", ctx.Sender.String()); err != nil {
+					return ctx.Reply("❌ Não consegui salvar o membro na blacklist; não tentei removê-lo. Tente novamente mais tarde.")
 				}
-				return ctx.Bot.SendText(ctx.From, fmt.Sprintf("⛔ %s adicionado à blacklist.", mentionTag(target)), target.String())
+
+				var status string
+				if !ctx.IsBotAdmin {
+					status = fmt.Sprintf("⚠️ %s foi adicionado à blacklist, mas não foi removido: o bot não é administrador do grupo. Depois de promover o bot, repita `.blacklist add` com este membro.", mentionTag(target))
+				} else if err := ctx.Bot.RemoveGroupParticipant(ctx.From, target); err != nil {
+					status = fmt.Sprintf("⚠️ %s foi adicionado à blacklist, mas a tentativa de remoção falhou (erro: %v). A blacklist continua registrada; verifique as permissões do bot e tente `.blacklist add` novamente.", mentionTag(target), err)
+				} else {
+					status = fmt.Sprintf("⛔ %s foi adicionado à blacklist e removido do grupo.", mentionTag(target))
+				}
+				return ctx.Bot.SendText(ctx.From, status, target.String())
 			case "del", "rm", "remove":
 				target := resolveBLTarget()
 				if target.IsEmpty() {
@@ -537,6 +558,22 @@ func registerAdmin(r *Registry) {
 		Description: "Envia espaços para limpar o chat visualmente",
 		Execute: func(ctx *Context) error {
 			return ctx.Reply("🧹 Limpando chat..." + strings.Repeat("\n\u200b", 35) + "✨ Chat limpo!")
+		},
+	})
+
+	r.Register(&Command{
+		Name: "limparcontexto", Aliases: []string{"resetcontexto"}, Category: "admin",
+		Admin: true, OnlyGroup: true, NoCooldown: true,
+		Description: "Reinicia o contexto da Lunar neste grupo (histórico e memórias compartilhadas)",
+		Execute: func(ctx *Context) error {
+			if ctx.DB == nil {
+				return ctx.Reply("❌ Não consegui acessar o contexto salvo deste grupo.")
+			}
+			historyDeleted, memoriesDeleted, err := ctx.DB.ClearLunarContext(ctx.From.String())
+			if err != nil {
+				return ctx.Reply("❌ Não consegui reiniciar o contexto da Lunar: " + err.Error())
+			}
+			return ctx.Reply(fmt.Sprintf("🧹 Contexto da Lunar reiniciado neste grupo: apaguei %d mensagens do histórico e %d lembranças compartilhadas. Lembranças pessoais, configurações e outros dados do grupo foram mantidos.", historyDeleted, memoriesDeleted))
 		},
 	})
 

@@ -6,23 +6,23 @@ import (
 	"encoding/base64"
 	"encoding/hex"
 	"fmt"
+	"github.com/google/uuid"
+	qrcode "github.com/skip2/go-qrcode"
+	"go.mau.fi/whatsmeow/proto/waE2E"
+	"go.mau.fi/whatsmeow/types"
+	"google.golang.org/protobuf/proto"
 	"math/big"
 	"net"
 	"net/url"
+	"nyxbot-go/internal/db"
+	"nyxbot-go/internal/logger"
+	"nyxbot-go/internal/safego"
 	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
-
-	"nyxbot-go/internal/db"
-
-	"github.com/google/uuid"
-	qrcode "github.com/skip2/go-qrcode"
-	"go.mau.fi/whatsmeow/proto/waE2E"
-	"go.mau.fi/whatsmeow/types"
-	"google.golang.org/protobuf/proto"
 )
 
 func randInt(min, max int) int {
@@ -39,27 +39,127 @@ func randInt(min, max int) int {
 var (
 	viewOnceCacheMu sync.Mutex
 	viewOnceCache   = map[string]*waE2E.Message{}
+	viewOnceOrder   []string
+	viewOnceDir     string
 )
+
+const viewOnceCacheMax = 500
+
+// SetViewOnceDir enables on-disk persistence for the view-once cache so
+// .revela keeps working after restarts/deploys, and drops copies older
+// than 48h.
+func SetViewOnceDir(dir string) {
+	if dir == "" {
+		return
+	}
+	viewOnceDir = dir
+	_ = os.MkdirAll(dir, 0o755)
+	cutoff := time.Now().Add(-48 * time.Hour)
+	if entries, err := os.ReadDir(dir); err == nil {
+		for _, e := range entries {
+			if fi, err := e.Info(); err == nil && fi.ModTime().Before(cutoff) {
+				_ = os.Remove(filepath.Join(dir, e.Name()))
+			}
+		}
+	}
+}
 
 // CacheViewOnce stores incoming view-once messages by stanza ID so .revela can
 // download them even when WhatsApp strips URL/DirectPath from the quoted stub.
+// Only view-once messages that actually carry media are kept — common traffic
+// must not flood the cache — the oldest entry is evicted instead of wiping
+// everything, and the metadata is mirrored to disk to survive restarts.
 func CacheViewOnce(id string, msg *waE2E.Message) {
 	if id == "" || msg == nil {
 		return
 	}
-	viewOnceCacheMu.Lock()
-	if len(viewOnceCache) > 500 {
-		viewOnceCache = map[string]*waE2E.Message{}
+	inner, isWrapper := unwrapViewOnceLayers(msg)
+	if !hasMedia(inner) {
+		return
 	}
-	viewOnceCache[id] = msg
-	viewOnceCacheMu.Unlock()
+	// View-once pode chegar como envelope (viewOnceMessageV2...) OU apenas
+	// como flag viewOnce dentro da própria mídia — os dois casos precisam
+	// do cache, porque a mensagem citada vem sem directPath.
+	isViewOnce := isWrapper || hasViewOnceFlag(inner)
+	if !isViewOnce {
+		return
+	}
+	viewOnceCachePut(id, msg)
+	persistViewOnce(id, msg)
+	logger.Yellow("[ViewOnce] cacheado id=%s directPath=%v", id, hasDirectPathMedia(inner))
 }
 
-// GetCachedViewOnce returns a previously cached view-once message by stanza ID.
-func GetCachedViewOnce(id string) *waE2E.Message {
+// hasViewOnceFlag reports whether the media itself carries the viewOnce flag
+// (view-once messages that arrive without an envelope wrapper).
+func hasViewOnceFlag(m *waE2E.Message) bool {
+	return m.GetImageMessage().GetViewOnce() ||
+		m.GetVideoMessage().GetViewOnce() ||
+		m.GetAudioMessage().GetViewOnce()
+}
+
+// hasDirectPathMedia reports whether any downloadable part of the message has
+// the directPath required by whatsmeow's Download (its absence yields
+// "no url present").
+func hasDirectPathMedia(m *waE2E.Message) bool {
+	return m.GetImageMessage().GetDirectPath() != "" ||
+		m.GetVideoMessage().GetDirectPath() != "" ||
+		m.GetAudioMessage().GetDirectPath() != "" ||
+		m.GetDocumentMessage().GetDirectPath() != ""
+}
+
+func viewOnceCachePut(id string, msg *waE2E.Message) {
 	viewOnceCacheMu.Lock()
 	defer viewOnceCacheMu.Unlock()
-	return viewOnceCache[id]
+	if _, exists := viewOnceCache[id]; !exists {
+		viewOnceOrder = append(viewOnceOrder, id)
+	}
+	viewOnceCache[id] = msg
+	for len(viewOnceCache) > viewOnceCacheMax {
+		oldest := viewOnceOrder[0]
+		viewOnceOrder = viewOnceOrder[1:]
+		delete(viewOnceCache, oldest)
+	}
+}
+
+func persistViewOnce(id string, msg *waE2E.Message) {
+	if viewOnceDir == "" {
+		return
+	}
+	data, err := proto.Marshal(msg)
+	if err != nil {
+		return
+	}
+	tmp := filepath.Join(viewOnceDir, id+".tmp")
+	if err := os.WriteFile(tmp, data, 0o644); err == nil {
+		_ = os.Rename(tmp, filepath.Join(viewOnceDir, id+".bin"))
+	}
+}
+
+// GetCachedViewOnce returns a previously cached view-once message by stanza ID,
+// falling back to the on-disk copy after a restart/deploy.
+func GetCachedViewOnce(id string) *waE2E.Message {
+	if id == "" {
+		return nil
+	}
+	viewOnceCacheMu.Lock()
+	m := viewOnceCache[id]
+	viewOnceCacheMu.Unlock()
+	if m != nil {
+		return m
+	}
+	if viewOnceDir == "" {
+		return nil
+	}
+	data, err := os.ReadFile(filepath.Join(viewOnceDir, id+".bin"))
+	if err != nil {
+		return nil
+	}
+	var out waE2E.Message
+	if err := proto.Unmarshal(data, &out); err != nil {
+		return nil
+	}
+	viewOnceCachePut(id, &out)
+	return &out
 }
 
 var (
@@ -86,177 +186,6 @@ func IsBotBlocked(user string) bool {
 	botBlockedMu.Lock()
 	defer botBlockedMu.Unlock()
 	return botBlockedUsers[user]
-}
-
-// menuCatOrder is the display order of categories in the text menu.
-var menuCatOrder = []string{
-	"jogos", "resenha", "rpg", "midias", "downloads", "cmds-aleatorios",
-	"utilidades", "ia", "admin", "dono", "extras", "estudo",
-	"financas", "saude", "trabalho", "infos", "adulto",
-}
-
-type menuCatStyle struct {
-	icon  string
-	label string
-}
-
-var menuCatMeta = map[string]menuCatStyle{
-	"jogos":           {"🎮", "JOGOS"},
-	"resenha":         {"🎉", "RESENHA E INTERAÇÕES"},
-	"rpg":             {"🐴", "CAVALOS E GALOS"},
-	"midias":          {"🎨", "FIGURINHAS E MÍDIA"},
-	"downloads":       {"📥", "DOWNLOADS"},
-	"cmds-aleatorios": {"🖼️", "IMAGENS ALEATÓRIAS"},
-	"utilidades":      {"🧰", "UTILIDADES"},
-	"ia":              {"🤖", "IA"},
-	"admin":           {"🛡️", "GRUPO E PROTEÇÃO"},
-	"dono":            {"👑", "DONO"},
-	"extras":          {"📚", "EXTRAS"},
-	"estudo":          {"🎓", "ESTUDO"},
-	"financas":        {"💹", "FINANÇAS"},
-	"saude":           {"🏥", "SAÚDE"},
-	"trabalho":        {"💼", "TRABALHO"},
-	"infos":           {"i️", "INFORMAÇÕES"},
-	"adulto":          {"🔞", "ADULTO (+18)"},
-}
-
-// menuGroup groups categories into a top-level step so the interactive menu
-// stays short and navigable instead of dumping every command at once.
-type menuGroup struct {
-	key   string
-	icon  string
-	label string
-	cats  []string
-}
-
-var menuGroups = []menuGroup{
-	{"diversao", "🎮", "Diversão", []string{"jogos", "resenha", "rpg"}},
-	{"ferramentas", "🧰", "Ferramentas e Mídia", []string{"utilidades", "midias", "downloads", "cmds-aleatorios"}},
-	{"conhecimento", "📚", "Conhecimento e IA", []string{"estudo", "financas", "saude", "trabalho", "infos", "extras", "ia"}},
-	{"gestao", "🛡️", "Gestão e Proteção", []string{"admin", "dono"}},
-	{"adulto", "🔞", "Adulto (+18)", []string{"adulto"}},
-}
-
-// menuCatVisible reports whether the category has commands the caller may see.
-func menuCatVisible(ctx *Context, cat string) bool {
-	if cat == "dono" && !ctx.IsDono {
-		return false
-	}
-	return len(ctx.Registry.ListByCategory(cat)) > 0
-}
-
-// matchMenuCategory resolves a filter to a category key. It accepts the key
-// itself, part of the label, or the full button label ("🎮 JOGOS").
-func matchMenuCategory(ctx *Context, filter string) string {
-	filter = strings.TrimSpace(strings.ToLower(filter))
-	if filter == "" {
-		return ""
-	}
-	for _, cat := range menuCatOrder {
-		if !menuCatVisible(ctx, cat) {
-			continue
-		}
-		label := strings.ToLower(menuCatMeta[cat].label)
-		if filter == cat || strings.Contains(cat, filter) || strings.Contains(label, filter) || strings.Contains(filter, label) {
-			return cat
-		}
-	}
-	return ""
-}
-
-// menuBannerBytes reads the bot's banner image used as the header of the
-// interactive menu card. Missing file just means a headerless card.
-func menuBannerBytes(ctx *Context) []byte {
-	if ctx.Config == nil {
-		return nil
-	}
-	b, err := os.ReadFile(filepath.Join(ctx.Config.RootDir, "assets", "menu-bg.jpeg"))
-	if err != nil {
-		return nil
-	}
-	return b
-}
-
-// buildMenuGroupRows builds level 1 of the interactive menu: one row per group.
-func buildMenuGroupRows(ctx *Context) []MenuListSection {
-	var rows []MenuListRow
-	for _, g := range menuGroups {
-		total := 0
-		for _, cat := range g.cats {
-			if menuCatVisible(ctx, cat) {
-				total += len(ctx.Registry.ListByCategory(cat))
-			}
-		}
-		if total == 0 {
-			continue
-		}
-		rows = append(rows, MenuListRow{
-			Title:       g.icon + " " + g.label,
-			Description: fmt.Sprintf("%d comandos", total),
-			ID:          ctx.Prefix + "menu g:" + g.key,
-		})
-	}
-	if len(rows) == 0 {
-		return nil
-	}
-	return []MenuListSection{{Title: "📂 Categorias", Rows: rows}}
-}
-
-// buildMenuCatRows builds level 2: the categories of one group.
-func buildMenuCatRows(ctx *Context, groupKey string) ([]MenuListSection, bool) {
-	for _, g := range menuGroups {
-		if g.key != strings.ToLower(strings.TrimSpace(groupKey)) {
-			continue
-		}
-		var rows []MenuListRow
-		for _, cat := range g.cats {
-			if !menuCatVisible(ctx, cat) {
-				continue
-			}
-			meta := menuCatMeta[cat]
-			rows = append(rows, MenuListRow{
-				Title:       meta.icon + " " + meta.label,
-				Description: fmt.Sprintf("%d comandos", len(ctx.Registry.ListByCategory(cat))),
-				ID:          ctx.Prefix + "menu " + cat,
-			})
-		}
-		if len(rows) == 0 {
-			return nil, false
-		}
-		return []MenuListSection{{Title: g.icon + " " + g.label, Rows: rows}}, true
-	}
-	return nil, false
-}
-
-// renderMenuText builds the full command menu in the boxed text style. When
-// filterCat is set, only that category is rendered.
-func renderMenuText(ctx *Context, filterCat string) string {
-	u := ctx.DB.GetScopedUser(ctx.ScopeID, ctx.Sender.String())
-	var sb strings.Builder
-	sb.WriteString(fmt.Sprintf("━━━〔 %s 〕━━━⬣\n", strings.ToUpper(ctx.Config.NomeDoBot)))
-	sb.WriteString(fmt.Sprintf("┃ 👤 Usuário: %s\n", ctx.PushName))
-	sb.WriteString(fmt.Sprintf("┃ ⭐ Nível: %d | %s %s: %d\n", u.Level, ctx.Config.Moeda.Simbolo, ctx.Config.Moeda.Nome, u.Coins))
-	sb.WriteString(fmt.Sprintf("┃ 🔣 Prefixo: %s | 🧩 Comandos: %d\n", ctx.Prefix, len(ctx.Registry.AllUnique())))
-	sb.WriteString("╰━━━━━━━━━━━━━━━⬣")
-
-	for _, cat := range menuCatOrder {
-		if filterCat != "" && cat != filterCat {
-			continue
-		}
-		if !menuCatVisible(ctx, cat) {
-			continue
-		}
-		cmds := ctx.Registry.ListByCategory(cat)
-		meta := menuCatMeta[cat]
-		sb.WriteString(fmt.Sprintf("\n\n┏[ %s %s ]━━━━⟫\n", meta.icon, meta.label))
-		for _, c := range cmds {
-			sb.WriteString("┣⟫ " + ctx.Prefix + c.Name + "\n")
-		}
-		sb.WriteString("┗━━━━━━━━━━━━⟫")
-	}
-
-	sb.WriteString(fmt.Sprintf("\n\n💡 Use *%smenu <categoria>* para filtrar.\n🔎 *%smenu <comando>* explica um comando.", ctx.Prefix, ctx.Prefix))
-	return sb.String()
 }
 
 func registerUtilidades(r *Registry) {
@@ -691,32 +620,6 @@ func registerUtilidades(r *Registry) {
 	})
 
 	r.Register(&Command{
-		Name: "transcrever", Aliases: []string{"transcribe", "ouvir"}, Category: "utilidades",
-		Description: "Transcreve um áudio respondido para texto",
-		Execute: func(ctx *Context) error {
-			data, kind, err := downloadContextMedia(ctx)
-			if err != nil || (kind != "audio" && kind != "video") {
-				return ctx.Reply("❗ Responda um áudio ou vídeo para transcrever.")
-			}
-			ctx.React("📝")
-			mime := "audio/ogg"
-			if kind == "video" {
-				mp3, err := runFFmpeg(ctx, data, "mp4", "mp3", []string{"-vn", "-ab", "128k"})
-				if err != nil {
-					return ctx.Reply("❌ Erro ao extrair áudio do vídeo.")
-				}
-				data = mp3
-				mime = "audio/mp3"
-			}
-			out, err := ctx.Bot.AskGeminiWithMedia("Transcreva exatamente o que foi dito neste áudio em português, sem inventar nada e sem comentários extras:", data, mime)
-			if err != nil || out == "" {
-				return ctx.Reply("❌ Não consegui transcrever este áudio.")
-			}
-			return ctx.Reply("🎙️ *Transcrição:*\n\n" + out)
-		},
-	})
-
-	r.Register(&Command{
 		Name: "quemusica", Aliases: []string{"shazam", "musicname"}, Category: "utilidades",
 		Description: "Identifica a música de um áudio ou vídeo",
 		Execute: func(ctx *Context) error {
@@ -845,24 +748,16 @@ func registerUtilidades(r *Registry) {
 		Name: "revela", Aliases: []string{".", "salvarviewonce"}, Category: "utilidades",
 		Description: "Revela mídia de visualização única respondida",
 		Execute: func(ctx *Context) error {
-			qm := getQuotedMessage(ctx)
+			qm, fromCache := quotedOrCachedViewOnce(ctx)
 			if qm == nil {
 				return ctx.Reply("❗ Responda uma mídia de visualização única.")
 			}
-			var stanzaID string
-			if ci := getContextInfo(ctx.Message); ci != nil {
-				stanzaID = ci.GetStanzaID()
-			} else if ctx.Message.EphemeralMessage != nil && ctx.Message.EphemeralMessage.Message != nil {
-				if ci := getContextInfo(ctx.Message.EphemeralMessage.Message); ci != nil {
-					stanzaID = ci.GetStanzaID()
-				}
-			}
-			if stanzaID != "" {
-				if cached := GetCachedViewOnce(stanzaID); cached != nil {
-					qm = cached
-				}
-			}
 			inner := unwrapViewOnce(qm)
+			origem := "citada"
+			if fromCache {
+				origem = "cache"
+			}
+			logger.Cyan("[Revela] stanzaID=%q origem=%s directPath=%v", replyStanzaID(ctx), origem, hasDirectPathMedia(inner))
 			if inner.ImageMessage != nil {
 				if inner.ImageMessage.GetURL() == "" && inner.ImageMessage.GetDirectPath() != "" {
 					u := "https://mmg.whatsapp.net" + inner.ImageMessage.GetDirectPath()
@@ -896,7 +791,7 @@ func registerUtilidades(r *Registry) {
 				}
 				return ctx.SendAudio(data, inner.AudioMessage.GetPTT())
 			}
-			return ctx.Reply("❗ A mensagem respondida não contém mídia.")
+			return ctx.Reply("❗ Mídia não encontrada. Se a foto chegou enquanto o bot estava offline ou reiniciando, ela não foi cacheada — envie novamente e use o comando na hora.")
 		},
 	})
 
@@ -1163,10 +1058,10 @@ func registerUtilidades(r *Registry) {
 				return ctx.Reply("❗ Duração inválida (use ex: 30s, 5m, 1h).")
 			}
 			msg := strings.TrimSpace(strings.TrimPrefix(ctx.Q, ctx.Args[0]))
-			go func() {
+			safego.Go(func() {
 				time.Sleep(d)
-				_ = ctx.Bot.SendText(ctx.From, fmt.Sprintf("⏰ *Lembrete para %s:*\n%s", mentionTag(ctx.Sender), msg), ctx.Sender.String())
-			}()
+				logErr("SendText", ctx.Bot.SendText(ctx.From, fmt.Sprintf("⏰ *Lembrete para %s:*\n%s", mentionTag(ctx.Sender), msg), ctx.Sender.String()))
+			})
 			return ctx.Reply(fmt.Sprintf("⏰ Lembrete definido para daqui *%s*!", d))
 		},
 	})
@@ -1472,21 +1367,74 @@ func configClean(s string) string {
 	return cleanDigits(s)
 }
 
-func unwrapViewOnce(m *waE2E.Message) *waE2E.Message {
+// unwrapViewOnceLayers peels view-once/ephemeral/edited wrappers in whatever
+// order they arrive (e.g. viewOnceMessageV2 > ephemeralMessage > imageMessage,
+// which the old single-level unwrap missed) and reports whether a view-once
+// layer was present.
+func unwrapViewOnceLayers(m *waE2E.Message) (*waE2E.Message, bool) {
 	if m == nil {
-		return &waE2E.Message{}
+		return &waE2E.Message{}, false
 	}
-	if m.ViewOnceMessage != nil && m.ViewOnceMessage.Message != nil {
-		return m.ViewOnceMessage.Message
+	cur := m
+	found := false
+	for i := 0; i < 6; i++ {
+		var next *waE2E.Message
+		switch {
+		case cur.ViewOnceMessage != nil && cur.ViewOnceMessage.Message != nil:
+			next, found = cur.ViewOnceMessage.Message, true
+		case cur.ViewOnceMessageV2 != nil && cur.ViewOnceMessageV2.Message != nil:
+			next, found = cur.ViewOnceMessageV2.Message, true
+		case cur.ViewOnceMessageV2Extension != nil && cur.ViewOnceMessageV2Extension.Message != nil:
+			next, found = cur.ViewOnceMessageV2Extension.Message, true
+		case cur.EphemeralMessage != nil && cur.EphemeralMessage.Message != nil:
+			next = cur.EphemeralMessage.Message
+		case cur.EditedMessage != nil && cur.EditedMessage.Message != nil:
+			next = cur.EditedMessage.Message
+		case cur.DocumentWithCaptionMessage != nil && cur.DocumentWithCaptionMessage.Message != nil:
+			next = cur.DocumentWithCaptionMessage.Message
+		}
+		if next == nil || next == cur {
+			break
+		}
+		cur = next
 	}
-	if m.ViewOnceMessageV2 != nil && m.ViewOnceMessageV2.Message != nil {
-		return m.ViewOnceMessageV2.Message
+	return cur, found
+}
+
+func hasMedia(m *waE2E.Message) bool {
+	return m.GetImageMessage() != nil || m.GetVideoMessage() != nil ||
+		m.GetAudioMessage() != nil || m.GetStickerMessage() != nil ||
+		m.GetDocumentMessage() != nil
+}
+
+// unwrapViewOnce returns a clone of the message with view-once wrappers
+// removed, whatever the nesting order.
+func unwrapViewOnce(m *waE2E.Message) *waE2E.Message {
+	inner, _ := unwrapViewOnceLayers(m)
+	return proto.Clone(inner).(*waE2E.Message)
+}
+
+// replyStanzaID returns the stanza ID of the message being replied to.
+func replyStanzaID(ctx *Context) string {
+	ci := getContextInfo(ctx.Message)
+	if ci == nil && ctx.Message != nil && ctx.Message.EphemeralMessage != nil {
+		ci = getContextInfo(ctx.Message.EphemeralMessage.Message)
 	}
-	if m.ViewOnceMessageV2Extension != nil && m.ViewOnceMessageV2Extension.Message != nil {
-		return m.ViewOnceMessageV2Extension.Message
+	if ci == nil {
+		return ""
 	}
-	if m.EphemeralMessage != nil && m.EphemeralMessage.Message != nil {
-		return unwrapViewOnce(m.EphemeralMessage.Message)
+	return ci.GetStanzaID()
+}
+
+// quotedOrCachedViewOnce returns the view-once message for the replied stanza,
+// preferring the cache (memory or disk) — reported via the second result.
+// WhatsApp strips the media from the quoted stub of view-once messages, so
+// the cached copy is the only one that reliably carries directPath.
+func quotedOrCachedViewOnce(ctx *Context) (*waE2E.Message, bool) {
+	if sid := replyStanzaID(ctx); sid != "" {
+		if m := GetCachedViewOnce(sid); m != nil {
+			return m, true
+		}
 	}
-	return proto.Clone(m).(*waE2E.Message)
+	return getQuotedMessage(ctx), false
 }

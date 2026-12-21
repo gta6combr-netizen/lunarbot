@@ -52,6 +52,12 @@ func (c *Client) enqueueMessage(evt *events.Message) {
 	select {
 	case c.msgQueue <- evt:
 	default:
+		// Dropped: forget the enqueue timestamp too, or it leaks in enqAt.
+		if evt.Info.ID != "" {
+			c.enqMu.Lock()
+			delete(c.enqAt, evt.Info.ID)
+			c.enqMu.Unlock()
+		}
 		logger.Yellow("[Queue] fila cheia (%d), descartando mensagem %s", queueBufferSize, evt.Info.ID)
 	}
 }

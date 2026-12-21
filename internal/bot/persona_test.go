@@ -79,6 +79,27 @@ func TestCheckFloodWindowExpiry(t *testing.T) {
 	}
 }
 
+func TestAIBanIsOwnerPrivateOnly(t *testing.T) {
+	cases := []struct {
+		name    string
+		isDono  bool
+		isGroup bool
+		want    bool
+	}{
+		{name: "owner private", isDono: true, want: true},
+		{name: "owner group", isDono: true, isGroup: true, want: false},
+		{name: "non-owner private", isDono: false, want: false},
+		{name: "non-owner group admin", isDono: false, isGroup: true, want: false},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := aiBanAllowed(tc.isDono, tc.isGroup); got != tc.want {
+				t.Fatalf("aiBanAllowed(%t, %t) = %t, want %t", tc.isDono, tc.isGroup, got, tc.want)
+			}
+		})
+	}
+}
+
 func TestNaturalCommands(t *testing.T) {
 	reg := commands.NewRegistry()
 	commands.RegisterAll(reg)
@@ -104,12 +125,233 @@ func TestNaturalCommands(t *testing.T) {
 		{"Faz o l", "", false},
 		// Custom call-out text must be preserved, not replaced by the generic header.
 		{"lunar marca todos é dar boa noite", "marcar", true},
+		{"lunar, pode chamar todo mundo", "marcar", true},
+		{"lunar, limpa o contexto do grupo", "limparcontexto", true},
+		{"lunar, como limpar o contexto?", "", false},
+		{"lunar limparcontexto", "", false},
+		{"lunar resetcontexto para que serve?", "", false},
+		{"lunar marcar", "", false},
+		{"lunar hidetag", "", false},
+		{"lunar marcar todos", "marcar", true},
+		{"Opaa totosa @~Lunar", "", false},
+		{"lunar, não marca todos", "", false},
+		{"lunar, o que significa marcar todos?", "", false},
 	}
 
 	for _, tc := range cases {
 		cmd, _, _, ok := c.parseNaturalCommand(tc.input)
 		if ok != tc.ok || cmd != tc.want {
 			t.Errorf("parseNaturalCommand(%q) = (%q, %v), want (%q, %v)", tc.input, cmd, ok, tc.want, tc.ok)
+		}
+	}
+}
+
+func TestExplicitMassMentionRequest(t *testing.T) {
+	allowed := []string{
+		"marca todos",
+		"lunar, marca todo mundo",
+		"por favor, chama a galera",
+		"pode mencionar o grupo inteiro",
+		"eu quero marcar todos do grupo",
+		"lunar marca todos é dar boa noite",
+	}
+	for _, body := range allowed {
+		if !explicitMassMentionRequest(body) {
+			t.Errorf("explicit mass-mention request %q was rejected", body)
+		}
+	}
+
+	rejected := []string{
+		"Opaa totosa @273551634497773",
+		"marca ele",
+		"não marca todos",
+		"não precisa chamar todo mundo",
+		"ela marca todos",
+		"o que significa marcar todos?",
+		"eu já marquei todo mundo",
+	}
+	for _, body := range rejected {
+		if explicitMassMentionRequest(body) {
+			t.Errorf("non-request %q must not authorize a group-wide mention", body)
+		}
+	}
+
+	for _, cmd := range []string{"marcar", "tagall", "hidetag"} {
+		if !aiMassMentionCommand(cmd) {
+			t.Errorf("%q should be recognized as a group-wide mention command", cmd)
+		}
+		if aiCommandAllowedByCurrentMessage(cmd, "Opaa totosa @273551634497773") {
+			t.Errorf("%q was allowed without an explicit mass-mention request", cmd)
+		}
+		if !aiCommandAllowedByCurrentMessage(cmd, "lunar marca todos") {
+			t.Errorf("%q should be allowed for an explicit request", cmd)
+		}
+	}
+	if aiMassMentionCommand("menu") || !aiCommandAllowedByCurrentMessage("menu", "oi") {
+		t.Fatal("ordinary commands must not be treated as mass-mention commands")
+	}
+}
+
+func TestExplicitLunarContextResetRequest(t *testing.T) {
+	for _, body := range []string{
+		"lunar, limpa o contexto do grupo",
+		"pode apagar o histórico da conversa",
+		"eu quero reiniciar o contexto do grupo",
+	} {
+		if !explicitLunarContextResetRequest(body) {
+			t.Errorf("explicit context-reset request %q was rejected", body)
+		}
+		if !aiCommandAllowedByCurrentMessage("limparcontexto", body) {
+			t.Errorf("limparcontexto should be allowed for explicit request %q", body)
+		}
+	}
+
+	for _, body := range []string{
+		"não limpe o contexto",
+		"como apagar o histórico?",
+		"alguém disse: reinicia o contexto",
+		"Opaa totosa @273551634497773",
+	} {
+		if explicitLunarContextResetRequest(body) {
+			t.Errorf("non-request %q must not reset group context", body)
+		}
+		if aiCommandAllowedByCurrentMessage("limparcontexto", body) {
+			t.Errorf("limparcontexto should be blocked for %q", body)
+		}
+	}
+}
+
+func TestCloseDanglingLunarReply(t *testing.T) {
+	for _, tc := range []struct {
+		input string
+		want  string
+	}{
+		{
+			input: "vixe vida, às vezes eu posso dar uma confundida se muita gente mandar comando junto ou",
+			want:  "vixe vida, às vezes eu posso dar uma confundida se muita gente mandar comando junto.",
+		},
+		{input: "Lunar responde em uma frase completa.", want: "Lunar responde em uma frase completa."},
+		{input: "O que?", want: "O que?"},
+	} {
+		if got := closeDanglingLunarReply(tc.input); got != tc.want {
+			t.Errorf("closeDanglingLunarReply(%q) = %q, want %q", tc.input, got, tc.want)
+		}
+	}
+}
+
+func TestOutputLimitFinishReason(t *testing.T) {
+	for _, tc := range []struct {
+		reason string
+		want   bool
+	}{
+		{reason: "MAX_TOKENS", want: true},
+		{reason: "length", want: true},
+		{reason: "STOP", want: false},
+		{reason: "", want: false},
+	} {
+		if got := outputLimitFinishReason(tc.reason); got != tc.want {
+			t.Errorf("outputLimitFinishReason(%q) = %v, want %v", tc.reason, got, tc.want)
+		}
+	}
+}
+
+func TestLunarContextResetAuthorization(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		group   bool
+		admin   bool
+		owner   bool
+		allowed bool
+	}{
+		{name: "group admin", group: true, admin: true, allowed: true},
+		{name: "bot owner in group", group: true, owner: true, allowed: true},
+		{name: "regular group member", group: true, allowed: false},
+		{name: "admin in private chat", admin: true, allowed: false},
+		{name: "bot owner in private chat", owner: true, allowed: false},
+	} {
+		if got := aiLunarContextResetAllowed(tc.group, tc.admin, tc.owner); got != tc.allowed {
+			t.Errorf("aiLunarContextResetAllowed(%s) = %v, want %v", tc.name, got, tc.allowed)
+		}
+	}
+}
+
+func TestRedactWhatsAppMentionIDs(t *testing.T) {
+	input := "Opaa totosa @273551634497773 e @5511999999999"
+	got := redactWhatsAppMentionIDs(input)
+	if strings.Contains(got, "273551634497773") || strings.Contains(got, "5511999999999") {
+		t.Fatalf("raw WhatsApp mention IDs leaked into prompt text: %q", got)
+	}
+	if strings.Count(got, "contato mencionado") != 2 {
+		t.Fatalf("mentions should be replaced with safe placeholders, got %q", got)
+	}
+}
+
+func TestCommandCatalogIncludesMetadataAndPermissions(t *testing.T) {
+	reg := commands.NewRegistry()
+	reg.Register(&commands.Command{
+		Name:         "silenciar",
+		Aliases:      []string{"mute"},
+		Category:     "admin",
+		Description:  "Silencia um membro do grupo",
+		Usage:        ".silenciar @pessoa",
+		Admin:        true,
+		NeedBotAdmin: true,
+		OnlyGroup:    true,
+	})
+	c := &Client{registry: reg}
+	catalog := c.commandCatalog()
+	for _, part := range []string{
+		".silenciar", "aliases: .mute", "categoria: admin", "Silencia um membro do grupo",
+		"uso: .silenciar @pessoa", "acesso: admin do grupo, bot precisa ser admin, somente grupo",
+	} {
+		if !strings.Contains(catalog, part) {
+			t.Errorf("command catalog missing %q: %s", part, catalog)
+		}
+	}
+}
+
+func TestCommandCatalogCarriesCurrentAccessProfile(t *testing.T) {
+	reg := commands.NewRegistry()
+	reg.Register(&commands.Command{Name: "abrir", Description: "Abre o grupo"})
+	c := &Client{registry: reg}
+	profile := lunarAccessProfile(false, true, true, false, true)
+	if !strings.Contains(profile, "chat: grupo") || !strings.Contains(profile, "falante: administrador do grupo") ||
+		!strings.Contains(profile, "premium: sim") || !strings.Contains(profile, "bot: não é administrador do grupo") {
+		t.Fatalf("unexpected access profile: %q", profile)
+	}
+	if got := c.commandCatalogForUser(profile); !strings.Contains(got, "PERFIL DO FALANTE: "+profile) || !strings.Contains(got, ".abrir") {
+		t.Fatalf("catalog should include both current permissions and commands: %q", got)
+	}
+}
+
+func TestSelectRelevantMemories(t *testing.T) {
+	facts := []string{
+		"mora em Campos dos Goytacazes",
+		"gosta de música sertaneja",
+		"aniversário em maio",
+		"joga futebol aos domingos",
+	}
+	got := selectRelevantMemories(facts, "qual música você gosta?", 3)
+	if len(got) != 1 || !strings.Contains(strings.ToLower(got[0]), "música") {
+		t.Fatalf("query-relevant memories = %v, want only the matching music fact", got)
+	}
+	for _, unrelatedQuery := range []string{"qual modelo de computador?", "", "oi"} {
+		if unrelated := selectRelevantMemories(facts, unrelatedQuery, 2); len(unrelated) != 0 {
+			t.Errorf("unrelated query %q received irrelevant memories: %v", unrelatedQuery, unrelated)
+		}
+	}
+}
+
+func TestMemoryFactsMustBeLiteralExcerptsOfCurrentMessage(t *testing.T) {
+	message := "Meu nome é Lucas e eu gosto muito de café!"
+	for _, fact := range []string{"Meu nome é Lucas", "gosto muito de café"} {
+		if !memoryFactGroundedInMessage(fact, message) {
+			t.Errorf("literal excerpt %q should be accepted", fact)
+		}
+	}
+	for _, fact := range []string{"Lucas mora em Campos", "Lucas gosta de futebol", "Lucas"} {
+		if memoryFactGroundedInMessage(fact, message) {
+			t.Errorf("unsupported or too-short fact %q must not be saved", fact)
 		}
 	}
 }
@@ -167,6 +409,27 @@ func TestAdaptivePersonaPrompt(t *testing.T) {
 	owner := buildLunarSystemPrompt("LCSX", true, nil, nil, "")
 	if !strings.Contains(owner, "É O SEU DONO") {
 		t.Error("owner prompt must mark sender as owner")
+	}
+}
+
+func TestPersonaPromptAnswersSubstantiveQuestionsAndUsesCatalogCarefully(t *testing.T) {
+	prompt := buildLunarSystemPrompt("LCSX", false, nil, nil, ".ping — verifica conexão")
+	for _, phrase := range []string{
+		"responda de forma direta e completa",
+		"informação suficiente",
+		"fonte da verdade sobre todas as funções",
+		"nome canônico",
+		"pergunte antes em vez de adivinhar",
+		"pergunta sobre a função ou simples menção ao comando não basta",
+		"um único JID de grupo e um único identificador do alvo",
+		"sem escolher nada pelo histórico, nomes ou contexto",
+		"[CMD:ban JID-do-grupo número-ou-JID-do-alvo]",
+		"Banir/expulsar nunca é automático em grupos nem para não-donos",
+		"No PV, somente o dono pode pedir essa ação",
+	} {
+		if !strings.Contains(prompt, phrase) {
+			t.Errorf("persona prompt missing useful-answer/command rule %q", phrase)
+		}
 	}
 }
 
@@ -488,12 +751,60 @@ func TestAntiRobotRulesInPrompt(t *testing.T) {
 	}
 }
 
+func TestPersonaPromptDoesNotTreatMentionAsAction(t *testing.T) {
+	prompt := buildLunarSystemPrompt("LCSX", false, nil, nil, "")
+	for _, phrase := range []string{
+		"Uma menção do WhatsApp só identifica quem foi citado",
+		"NÃO é pedido para marcar",
+		"Nunca repita números de telefone/JID",
+		"uma menção a alguém ou à Lunar nunca basta",
+	} {
+		if !strings.Contains(prompt, phrase) {
+			t.Errorf("prompt missing mention-safety rule %q", phrase)
+		}
+	}
+}
+
 func TestNoDivaOrKkkSpamInPrompt(t *testing.T) {
 	prompt := buildLunarSystemPrompt("LCSX", false, nil, nil, "")
 	for _, phrase := range []string{"BAIXA A BOLA", "NÃO é estrela", "NUNCA se autopromova", "no máximo uma vez", "NUNCA termine toda mensagem com 'kkkk'", "NÃO é roteiro"} {
 		if !strings.Contains(prompt, phrase) {
 			t.Errorf("prompt missing anti-diva rule %q", phrase)
 		}
+	}
+}
+
+func TestSearchAnswersRequireEvidence(t *testing.T) {
+	cases := []struct {
+		name            string
+		searchRequested bool
+		externalResults bool
+		geminiGrounded  bool
+		want            bool
+	}{
+		{name: "ordinary chat does not require search", want: true},
+		{name: "external snippets are evidence", searchRequested: true, externalResults: true, want: true},
+		{name: "Gemini grounding is evidence", searchRequested: true, geminiGrounded: true, want: true},
+		{name: "no source means fail closed", searchRequested: true, want: false},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := hasSearchEvidence(tc.searchRequested, tc.externalResults, tc.geminiGrounded); got != tc.want {
+				t.Fatalf("hasSearchEvidence(%t, %t, %t) = %t, want %t", tc.searchRequested, tc.externalResults, tc.geminiGrounded, got, tc.want)
+			}
+		})
+	}
+}
+
+func TestGeminiGroundingRequiresSourceChunks(t *testing.T) {
+	if geminiHasGroundingSources(nil) {
+		t.Fatal("missing grounding metadata must not count as evidence")
+	}
+	if geminiHasGroundingSources(&geminiGroundingMetadata{}) {
+		t.Fatal("empty grounding metadata must not count as evidence")
+	}
+	if !geminiHasGroundingSources(&geminiGroundingMetadata{GroundingChunks: []any{map[string]any{"web": "source"}}}) {
+		t.Fatal("a response with a grounding source chunk should count as evidence")
 	}
 }
 
@@ -510,18 +821,20 @@ func TestNeedsWebSearch(t *testing.T) {
 		"previsão do tempo em São Paulo",
 		"quantos habitantes tem o Brasil",
 		"quem ganhou a libertadores",
-		"como faço um bolo de chocolate",
-		"qual o significado de saudade",
-		"cotação do dólar hoje",
+		"cotação do dólar",
 		"tem alguma novidade sobre o iPhone",
-		"receita de strogonoff",
-		"confirma isso aí?",
+		"pesquise o significado de saudade na internet",
 	} {
 		if !needsWebSearch(s) {
 			t.Errorf("expected web search for %q", s)
 		}
 	}
-	for _, s := range []string{"oi", "boa noite", "kkkk", "vazaabetes", "", "@Lunar oi", "Lunar bom dia", "obrigado!", "tudo bem?", "como vai?"} {
+	for _, s := range []string{
+		"oi", "boa noite", "kkkk", "vazaabetes", "", "@Lunar oi", "Lunar bom dia",
+		"obrigado!", "tudo bem?", "como vai?", "Lunar tô cansado hoje",
+		"como faço um bolo de chocolate", "qual o significado de saudade", "receita de strogonoff",
+		"confirma isso aí?", "como faço para abrir uma empresa?",
+	} {
 		if needsWebSearch(s) {
 			t.Errorf("did not expect web search for %q", s)
 		}

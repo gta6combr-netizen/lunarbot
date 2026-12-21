@@ -10,13 +10,15 @@ import (
 	"net/http"
 	"strings"
 	"time"
+
+	"nyxbot-go/internal/httpx"
 )
 
 const geminiImageBase = "https://generativelanguage.googleapis.com/v1beta/models/"
 
 // imageHTTP uses a longer timeout than the shared client: image generation is
 // slow and must not block other messages for 20s only.
-var imageHTTP = &http.Client{Timeout: 100 * time.Second}
+var imageHTTP = httpx.Client(100 * time.Second)
 
 // extractGeminiImage pulls the first inline image out of a generateContent
 // response. Reasoning/text parts are ignored.
@@ -140,7 +142,7 @@ func registerFotoIA(r *Registry) {
 				if ctx.Config.GeminiAPIKey == "" {
 					return ctx.Reply("⚙️ A geração de imagem precisa de *GEMINI_API_KEY* configurada no servidor.")
 				}
-				_ = ctx.Reply("🎨 Gerando imagem... isso pode levar alguns segundos.")
+				logErr("Reply", ctx.Reply("🎨 Gerando imagem... isso pode levar alguns segundos."))
 				var lastErr error
 				for _, model := range s.Models {
 					data, _, err := generateGeminiImage(ctx.Config.GeminiAPIKey, model, prompt)

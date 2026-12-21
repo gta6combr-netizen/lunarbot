@@ -28,6 +28,7 @@ type BotAPI interface {
 	DeleteMessage(chat types.JID, sender types.JID, msgID types.MessageID) error
 	GetGroupInfo(ctx context.Context, jid types.JID) (*types.GroupInfo, error)
 	InvalidateGroupCache(jid types.JID)
+	RemoveGroupParticipant(chat, user types.JID) error
 	ResolvePN(jid types.JID) types.JID
 	SynthesizeVoice(text string) ([]byte, error)
 	AskGeminiWithMedia(prompt string, media []byte, mime string) (string, error)

@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"crypto/subtle"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -19,6 +20,7 @@ import (
 	"nyxbot-go/internal/guildapi"
 	"nyxbot-go/internal/latam"
 	"nyxbot-go/internal/logger"
+	"nyxbot-go/internal/safego"
 
 	"go.mau.fi/whatsmeow/types"
 )
@@ -50,6 +52,10 @@ func main() {
 		os.Exit(1)
 	}
 	defer database.Close()
+
+	// Cache de mídias view-once persistido em disco (.revela sobrevive a
+	// restart/deploys do Railway).
+	commands.SetViewOnceDir(filepath.Join(rootDir, "database", "viewonce"))
 
 	reg := commands.NewRegistry()
 	commands.RegisterAll(reg)
@@ -83,7 +89,7 @@ func main() {
 	logger.Green("🔄 LATAM Supabase sync: %t", latamSync != nil)
 
 	// Temp cleanup goroutine
-	go func() {
+	safego.Go(func() {
 		maxAge := time.Duration(cfg.TempCleanupMinutes) * time.Minute
 		ticker := time.NewTicker(10 * time.Minute)
 		defer ticker.Stop()
@@ -101,10 +107,10 @@ func main() {
 				}
 			}
 		}
-	}()
+	})
 
 	// Scheduled group close checker
-	go func() {
+	safego.Go(func() {
 		ticker := time.NewTicker(60 * time.Second)
 		defer ticker.Stop()
 		for range ticker.C {
@@ -122,7 +128,7 @@ func main() {
 				_ = database.DeleteScheduledClose(row.GroupID)
 			}
 		}
-	}()
+	})
 
 	// HTTP server for healthcheck & QR code
 	port := os.Getenv("PORT")
@@ -138,7 +144,31 @@ func main() {
 	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
 		http.ServeFile(w, r, filepath.Join(rootDir, "public", "qr.html"))
 	})
-	mux.HandleFunc("/api/qr-status", func(w http.ResponseWriter, r *http.Request) {
+
+	// QR endpoints expose the pairing code — anyone with the image can take
+	// over the session. QR_TOKEN requires ?token= or X-QR-Token on both.
+	qrToken := os.Getenv("QR_TOKEN")
+	if qrToken != "" {
+		logger.Cyan("🔑 Rotas de QR protegidas com QR_TOKEN.")
+	} else {
+		logger.Yellow("⚠️ Rotas de QR SEM token — defina QR_TOKEN em produção.")
+	}
+	requireQR := func(h http.HandlerFunc) http.HandlerFunc {
+		return func(w http.ResponseWriter, r *http.Request) {
+			if qrToken != "" {
+				tok := r.URL.Query().Get("token")
+				if tok == "" {
+					tok = r.Header.Get("X-QR-Token")
+				}
+				if subtle.ConstantTimeCompare([]byte(tok), []byte(qrToken)) != 1 {
+					http.Error(w, "unauthorized", http.StatusUnauthorized)
+					return
+				}
+			}
+			h(w, r)
+		}
+	}
+	mux.HandleFunc("/api/qr-status", requireQR(func(w http.ResponseWriter, r *http.Request) {
 		conn, qr := client.QRStatus()
 		w.Header().Set("Content-Type", "application/json")
 		resp := map[string]any{"status": "waiting", "qr": nil}
@@ -149,8 +179,8 @@ func main() {
 			resp["qr"] = true
 		}
 		_ = json.NewEncoder(w).Encode(resp)
-	})
-	mux.HandleFunc("/api/qr-image", func(w http.ResponseWriter, r *http.Request) {
+	}))
+	mux.HandleFunc("/api/qr-image", requireQR(func(w http.ResponseWriter, r *http.Request) {
 		_, qr := client.QRStatus()
 		if len(qr) == 0 {
 			http.Error(w, "QR Code não disponível", http.StatusNotFound)
@@ -158,7 +188,7 @@ func main() {
 		}
 		w.Header().Set("Content-Type", "image/png")
 		_, _ = w.Write(qr)
-	})
+	}))
 
 	// Guild website bridge: warn/unwarn/list/say, behind GUILD_API_KEY.
 	guildAPI, err := guildapi.New(
@@ -182,12 +212,12 @@ func main() {
 		WriteTimeout:      20 * time.Second,
 		IdleTimeout:       60 * time.Second,
 	}
-	go func() {
+	safego.Go(func() {
 		logger.Green("✅ Servidor HTTP rodando na porta %s", port)
 		if err := srv.ListenAndServe(); err != nil && err != http.ErrServerClosed {
 			logger.Red("HTTP server error: %v", err)
 		}
-	}()
+	})
 
 	<-stopCh
 	logger.Yellow("🛑 Encerrando Lunar Bot Go...")

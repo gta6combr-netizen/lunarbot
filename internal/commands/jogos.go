@@ -12,6 +12,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"nyxbot-go/internal/httpx"
 )
 
 type velhaGame struct {
@@ -55,7 +57,7 @@ func fetchAIForcaWord(tema, avoid string) string {
 	}
 	req.Header.Set("Authorization", "Bearer "+groqKey)
 	req.Header.Set("Content-Type", "application/json")
-	client := &http.Client{Timeout: 6 * time.Second}
+	client := httpx.Client(6 * time.Second)
 	resp, err := client.Do(req)
 	if err != nil {
 		return ""
@@ -422,14 +424,14 @@ func registerJogos(r *Registry) {
 				return sendCard(ctx, img, err, fmt.Sprintf("🔤 A palavra secreta era: *%s*", st.Word))
 			}
 			forcaThemes := map[string][]string{
-				"naruto":  {"NARUTO", "SASUKE", "SAKURA", "KAKASHI", "ITACHI", "MADARA", "HINATA", "GAARA", "JIRAIYA", "TSUNADE", "OROCHIMARU", "AKATSUKI", "KONOHA", "SHARINGAN", "RASENGAN"},
-				"anime":     {"GOKU", "VEGETA", "LUFFY", "ZORO", "NARUTO", "SASUKE", "TANJIRO", "NEZUKO", "GOJO", "SUKUNA", "EREN", "MIKASA", "SAITAMA", "ICHIGO"},
-				"one piece": {"LUFFY", "ZORO", "NAMI", "USOPP", "SANJI", "CHOPPER", "ROBIN", "FRANKY", "BROOK", "JINBE", "SHANKS", "KAIDO", "ACE", "SABO"},
-				"futebol": {"FLAMENGO", "PALMEIRAS", "CORINTHIANS", "NEYMAR", "MESSI", "RONALDO", "GOLEIRO", "ATACANTE", "PENALTI", "ESCANTEIO", "LIBERTADORES", "BRASILEIRAO"},
-				"animais": {"ELEFANTE", "CACHORRO", "BORBOLETA", "LEAO", "TIGRE", "GIRAFA", "PINGUIM", "GOLFINHO", "TUBARAO", "CROCODILO", "MACACO", "AGUIA"},
-				"jogos":   {"MINECRAFT", "FORTNITE", "VALORANT", "FREEFIRE", "ROBLOX", "POKEMON", "ZELDA", "MARIO", "GTA", "COUNTER", "LOL", "CLASH"},
-				"filmes":  {"VINGADORES", "TITANIC", "AVATAR", "MATRIX", "BATMAN", "CORINGA", "INTERESTELAR", "GLADIADOR", "SHREK", "FROZEN"},
-				"paises":  {"BRASIL", "JAPAO", "ARGENTINA", "PORTUGAL", "FRANCA", "ALEMANHA", "ITALIA", "ESPANHA", "CANADA", "MEXICO"},
+				"naruto":     {"NARUTO", "SASUKE", "SAKURA", "KAKASHI", "ITACHI", "MADARA", "HINATA", "GAARA", "JIRAIYA", "TSUNADE", "OROCHIMARU", "AKATSUKI", "KONOHA", "SHARINGAN", "RASENGAN"},
+				"anime":      {"GOKU", "VEGETA", "LUFFY", "ZORO", "NARUTO", "SASUKE", "TANJIRO", "NEZUKO", "GOJO", "SUKUNA", "EREN", "MIKASA", "SAITAMA", "ICHIGO"},
+				"one piece":  {"LUFFY", "ZORO", "NAMI", "USOPP", "SANJI", "CHOPPER", "ROBIN", "FRANKY", "BROOK", "JINBE", "SHANKS", "KAIDO", "ACE", "SABO"},
+				"futebol":    {"FLAMENGO", "PALMEIRAS", "CORINTHIANS", "NEYMAR", "MESSI", "RONALDO", "GOLEIRO", "ATACANTE", "PENALTI", "ESCANTEIO", "LIBERTADORES", "BRASILEIRAO"},
+				"animais":    {"ELEFANTE", "CACHORRO", "BORBOLETA", "LEAO", "TIGRE", "GIRAFA", "PINGUIM", "GOLFINHO", "TUBARAO", "CROCODILO", "MACACO", "AGUIA"},
+				"jogos":      {"MINECRAFT", "FORTNITE", "VALORANT", "FREEFIRE", "ROBLOX", "POKEMON", "ZELDA", "MARIO", "GTA", "COUNTER", "LOL", "CLASH"},
+				"filmes":     {"VINGADORES", "TITANIC", "AVATAR", "MATRIX", "BATMAN", "CORINGA", "INTERESTELAR", "GLADIADOR", "SHREK", "FROZEN"},
+				"paises":     {"BRASIL", "JAPAO", "ARGENTINA", "PORTUGAL", "FRANCA", "ALEMANHA", "ITALIA", "ESPANHA", "CANADA", "MEXICO"},
 				"comidas":    {"MORANGO", "CHOCOLATE", "PIZZARIA", "HAMBURGUER", "LASANHA", "FEIJOADA", "CHURRASCO", "BRIGADEIRO", "COXINHA", "PASTEL"},
 				"cantor pop": {"ANITTA", "RIHANNA", "BEYONCE", "ADELE", "TAYLOR", "SHAKIRA", "MADONNA", "JUSTIN", "ARIANA", "WEEKND", "BRUNO", "KATY"},
 				"pop":        {"ANITTA", "RIHANNA", "BEYONCE", "ADELE", "TAYLOR", "SHAKIRA", "MADONNA", "JUSTIN", "ARIANA", "WEEKND", "BRUNO", "KATY"},

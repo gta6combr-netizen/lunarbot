@@ -12,6 +12,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"nyxbot-go/internal/httpx"
 )
 
 type proxyPool struct {
@@ -88,7 +90,7 @@ func (p *proxyPool) MarkBad(proxy string) {
 }
 
 func (p *proxyPool) refreshLocked() {
-	client := &http.Client{Timeout: 6 * time.Second}
+	client := httpx.Client(6 * time.Second)
 	var collected []string
 
 	// 1. ProxyScrape (SOCKS5 + HTTPS-capable HTTP)
@@ -219,7 +221,7 @@ func downloadRapidYouTubeMP36(apiKey, query string) ([]byte, error) {
 	if vid == "" || apiKey == "" {
 		return nil, fmt.Errorf("missing video id or key")
 	}
-	client := &http.Client{Timeout: 20 * time.Second}
+	client := httpx.Client(20 * time.Second)
 	req, err := http.NewRequest(http.MethodGet, "https://youtube-mp36.p.rapidapi.com/dl?id="+vid, nil)
 	if err != nil {
 		return nil, err
