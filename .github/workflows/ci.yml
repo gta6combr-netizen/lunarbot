@@ -30,7 +30,22 @@ jobs:
         run: go vet ./...
 
       - name: go test
-        run: go test ./...
+        run: |
+          set +e
+          go test ./... > /tmp/go-test-output.txt 2>&1
+          status=$?
+          cat /tmp/go-test-output.txt
+          if [ "$status" -ne 0 ]; then
+            while IFS= read -r line; do
+              case "$line" in
+                *"FAIL"*|*"Error"*|*"expected"*|*"unexpected"*|*"panic:"*)
+                  safe=$(printf '%s' "$line" | sed 's/%/%25/g; s/\r/%0D/g; s/\n/%0A/g')
+                  echo "::error title=Test failure::$safe"
+                  ;;
+              esac
+            done < /tmp/go-test-output.txt
+          fi
+          exit "$status"
 
   docker:
     name: docker build
