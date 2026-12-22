@@ -4,7 +4,9 @@ import (
 	"bytes"
 	"context"
 	"encoding/base64"
+	"encoding/json"
 	"fmt"
+	"io"
 	"github.com/coder/websocket"
 	"github.com/coder/websocket/wsjson"
 	"go.mau.fi/whatsmeow/proto/waE2E"
@@ -37,16 +39,6 @@ var (
 		t.IdleConnTimeout = 90 * time.Second
 		return &http.Client{Timeout: 20 * time.Second, Transport: t}
 	}()
-	// Ordered by availability measured against the live API: the first two
-	// answer consistently, Gemma 4 is next, and the 3.8/latest aliases sit last
-	// because they frequently return 503 under load.
-	lunarModels = []string{
-		"gemini-3-flash-preview",
-		"gemini-3.1-flash-lite-preview",
-		"gemma-4-31b-it",
-		"gemini-3.8-flash",
-		"gemini-flash-latest",
-	}
 	lunarContextTurns = 24   // janela curta no prompt: 150 turnos fazia Lunar imitar piadas velhas e repetir frases antigas. O banco segue guardando até lunarHistoryKeep.
 	lunarHistoryKeep  = 2000 // mensagens retidas no banco por conversa; o prompt só usa 24, o resto serve para .resumir e análise
 	lunarMemoryLimit  = 2000 // fatos retidos por usuário/grupo
@@ -642,27 +634,30 @@ func (c *Client) replyAsLunar(evt *events.Message, senderName, body string, isDo
 
 	var reply string
 	var liveAudioPCM []byte
-	if c.cfg.GeminiAPIKey != "" {
-		if len(audioData) > 0 {
-			if resp, err := c.askLunarGemini(chatID, senderJID, senderName, body, isDono, accessProfile, audioData, audioMime); err == nil && resp != "" {
-				reply = resp
-			} else if err != nil {
-				logger.Yellow("[Lunar Audio] Gemini fallback: %v", err)
-			}
-		} else if c.cfg.ElevenLabsAPIKey == "" && wantsAudio {
-			if resp, pcm, err := c.askLunarGeminiLive(chatID, senderJID, senderName, body, isDono, accessProfile, imgData, imgMime); err == nil && resp != "" {
-				reply = resp
-				liveAudioPCM = pcm
-			} else if err != nil {
-				logger.Yellow("[Lunar Live] fallback HTTP: %v", err)
-			}
+	// Voice/audio features keep their Gemini-backed implementations: the
+	// CrowLLM chat backend cannot carry inline audio, so without a Gemini key
+	// those features degrade to the honest static fallback below.
+	geminiVoice := c.cfg.GeminiAPIKey != ""
+	if geminiVoice && len(audioData) > 0 {
+		if resp, err := c.askLunarAudio(chatID, senderJID, senderName, body, isDono, accessProfile, audioData, audioMime); err == nil && resp != "" {
+			reply = resp
+		} else if err != nil {
+			logger.Yellow("[Lunar Audio] Gemini fallback: %v", err)
 		}
-		if reply == "" {
-			if resp, err := c.askLunarGemini(chatID, senderJID, senderName, body, isDono, accessProfile, imgData, imgMime); err == nil && resp != "" {
-				reply = resp
-			} else if err != nil {
-				logger.Yellow("[Lunar Persona] Gemini fallback: %v", err)
-			}
+	} else if geminiVoice && c.cfg.ElevenLabsAPIKey == "" && wantsAudio {
+		if resp, pcm, err := c.askLunarGeminiLive(chatID, senderJID, senderName, body, isDono, accessProfile, imgData, imgMime); err == nil && resp != "" {
+			reply = resp
+			liveAudioPCM = pcm
+		} else if err != nil {
+			logger.Yellow("[Lunar Live] fallback HTTP: %v", err)
+		}
+	}
+	// Text chat (with images) always goes through the single CrowLLM model.
+	if reply == "" && len(audioData) == 0 {
+		if resp, err := c.askLunar(chatID, senderJID, senderName, body, isDono, accessProfile, imgData, imgMime); err == nil && resp != "" {
+			reply = resp
+		} else if err != nil {
+			logger.Yellow("[Lunar Persona] CrowLLM fallback: %v", err)
 		}
 	}
 
@@ -1372,7 +1367,7 @@ func (c *Client) askLunarGeminiLive(chatID, senderJID, senderName, body string, 
 	return text, pcmBuf.Bytes(), nil
 }
 
-func (c *Client) askLunarGemini(chatID, senderJID, senderName, body string, isDono bool, accessProfile string, imgData []byte, imgMime string) (string, error) {
+func (c *Client) askLunar(chatID, senderJID, senderName, body string, isDono bool, accessProfile string, imgData []byte, imgMime string) (string, error) {
 	hist, userFacts, chatFacts := c.loadLunarContext(chatID, senderJID, body)
 	systemPrompt := buildLunarSystemPrompt(c.cfg.NomeDoDono, isDono, userFacts, chatFacts, c.commandCatalogForUser(accessProfile), body)
 
@@ -1381,12 +1376,12 @@ func (c *Client) askLunarGemini(chatID, senderJID, senderName, body string, isDo
 	var rawSearchFacts []string
 	shouldSearch := needsWebSearch(body)
 	usedExternalSearch := false
-	hasFallbackProvider := strings.TrimSpace(os.Getenv("GROQ_API_KEY")) != "" ||
-		strings.TrimSpace(os.Getenv("AINOLOGIN_API_KEY")) != "" || c.cfg.HMSAPIKey != "" || c.cfg.TokenHarborAPIKey != ""
-	// If Gemini is cooling down and there is no model to rewrite snippets,
-	// don't spend time searching just to paste raw results into chat.
-	if shouldSearch && c.geminiBlocked() && !hasFallbackProvider {
-		logger.Yellow("[Lunar Search] gemini em cooldown sem LLM alternativo, pulando busca")
+	// CrowLLM is the only chat model. When it is not configured there is no
+	// model left to rewrite the snippets, so skip the search instead of pasting
+	// raw results into the chat.
+	crowLLMAvailable := c.cfg != nil && strings.TrimSpace(c.cfg.CrowLLMAPIKey) != ""
+	if shouldSearch && !crowLLMAvailable {
+		logger.Yellow("[Lunar Search] CrowLLM indisponível, pulando busca")
 		shouldSearch = false
 	}
 	if shouldSearch {
@@ -1460,6 +1455,63 @@ func (c *Client) askLunarGemini(chatID, senderJID, senderName, body string, isDo
 		}
 	}
 
+	roleTag := senderName
+	if isDono {
+		roleTag = senderName + " (SEU DONO)"
+	}
+	userMsg := fmt.Sprintf("[%s]: %s", roleTag, body)
+
+	reply, err := c.callCrowLLMChat(systemPrompt, hist, userMsg, imgData, imgMime)
+	// The CrowLLM chat call has no native search grounding: when a live/current
+	// question comes in, a reply without external snippets must not be shown.
+	if err == nil && reply != "" && !hasSearchEvidence(shouldSearch, usedExternalSearch) {
+		logger.Yellow("[Lunar Search] resposta descartada: CrowLLM respondeu sem fontes externas")
+		reply, err = "", fmt.Errorf("nenhuma fonte verificável para responder a pergunta atual")
+	}
+
+	// If the model just regurgitated one of her own old lines, make one clean
+	// retry with a hard anti-echo instruction instead of posting the repeat.
+	if err == nil && reply != "" && replyEchoesHistory(reply, hist) {
+		logger.Yellow("[Lunar Persona] echo detected, regenerating reply")
+		antiEchoPrompt := systemPrompt + "\n\nANTIECHO (prioridade máxima): a resposta que você ia dar repete uma frase antiga sua do histórico. PROIBIDO repetir frases antigas. Ignore essas frases, pense na mensagem atual e escreva uma resposta NOVA, curta e natural, sobre o que foi dito agora. Nunca use 'patroa', 'atração principal', 'espetáculo', 'sempre arrasa' ou qualquer autopromoção."
+		if retry, rerr := c.callCrowLLMChat(antiEchoPrompt, hist, userMsg, imgData, imgMime); rerr == nil && retry != "" &&
+			hasSearchEvidence(shouldSearch, usedExternalSearch) && !replyEchoesHistory(retry, hist) {
+			logger.Green("[Lunar Reply] provider=crowllm (anti-echo retry)")
+			return retry, nil
+		}
+		reply, err = "", fmt.Errorf("resposta repetida do histórico")
+	}
+	if err == nil && reply != "" {
+		logger.Green("[Lunar Reply] provider=crowllm")
+		return reply, nil
+	}
+	// CrowLLM unavailable (quota, rate limit or timeout): if external search
+	// produced snippets, answer directly from them instead of inventing or
+	// going silent.
+	if len(rawSearchFacts) > 0 {
+		logger.Yellow("[Lunar Search] modelo indisponível, respondendo com os achados da busca")
+		logger.Green("[Lunar Reply] provider=search")
+		return searchFallbackReply(rawSearchFacts), nil
+	}
+	if err == nil {
+		err = fmt.Errorf("empty response")
+	}
+	return "", err
+}
+
+// geminiAudioModel is the Gemini model used for voice-note input. Voice/audio
+// is the one persona feature the CrowLLM chat backend cannot carry, so it stays
+// on Google's API, guarded by the presence of a Gemini key.
+const geminiAudioModel = "gemini-3.8-flash"
+
+// askLunarAudio answers a voice-note input with Gemini's inline-audio path.
+// The reply is text even though the input was audio.
+func (c *Client) askLunarAudio(chatID, senderJID, senderName, body string, isDono bool, accessProfile string, audioData []byte, audioMime string) (string, error) {
+	if c.cfg == nil || strings.TrimSpace(c.cfg.GeminiAPIKey) == "" {
+		return "", fmt.Errorf("GEMINI_API_KEY not configured")
+	}
+	hist, userFacts, chatFacts := c.loadLunarContext(chatID, senderJID, body)
+	systemPrompt := buildLunarSystemPrompt(c.cfg.NomeDoDono, isDono, userFacts, chatFacts, c.commandCatalogForUser(accessProfile), body)
 	contents := make([]map[string]any, 0, len(hist)+1)
 	for _, h := range hist {
 		contents = append(contents, map[string]any{
@@ -1471,132 +1523,80 @@ func (c *Client) askLunarGemini(chatID, senderJID, senderName, body string, isDo
 	if isDono {
 		roleTag = senderName + " (SEU DONO)"
 	}
-	userMsg := fmt.Sprintf("[%s]: %s", roleTag, body)
 	userParts := []map[string]any{
-		{"text": userMsg},
+		{"text": fmt.Sprintf("[%s]: %s", roleTag, body)},
 	}
-	if len(imgData) > 0 && imgMime != "" {
+	if len(audioData) > 0 && audioMime != "" {
 		userParts = append(userParts, map[string]any{
 			"inlineData": map[string]string{
-				"mimeType": imgMime,
-				"data":     base64.StdEncoding.EncodeToString(imgData),
+				"mimeType": audioMime,
+				"data":     base64.StdEncoding.EncodeToString(audioData),
 			},
 		})
 	}
-	contents = append(contents, map[string]any{
-		"role":  "user",
-		"parts": userParts,
-	})
-
+	contents = append(contents, map[string]any{"role": "user", "parts": userParts})
 	payload := map[string]any{
 		"systemInstruction": map[string]any{
 			"parts": []map[string]string{{"text": systemPrompt}},
 		},
 		"contents": contents,
 		"generationConfig": map[string]any{
-			// Gemini 3 may spend part of the output budget on internal reasoning.
-			// Leave enough headroom for the visible answer so it is not cut mid-sentence.
 			"temperature":     0.4,
 			"maxOutputTokens": 1024,
 		},
 	}
-	// Use Gemini's native grounding only when external providers returned no
-	// snippets; otherwise a second search would add latency without helping.
-	if shouldSearch && !usedExternalSearch {
-		payload["tools"] = []map[string]any{{"google_search": map[string]any{}}}
+	raw, err := json.Marshal(payload)
+	if err != nil {
+		return "", err
 	}
-	reply, geminiGrounded, err := c.callGeminiRESTWithGrounding(payload)
-	if err == nil && reply != "" && !hasSearchEvidence(shouldSearch, usedExternalSearch, geminiGrounded) {
-		logger.Yellow("[Lunar Search] resposta descartada: Gemini não retornou fontes verificáveis")
-		reply, err = "", fmt.Errorf("nenhuma fonte verificável para responder a pergunta atual")
+	endpoint := fmt.Sprintf("https://generativelanguage.googleapis.com/v1beta/models/%s:generateContent?key=%s", geminiAudioModel, url.QueryEscape(c.cfg.GeminiAPIKey))
+	req, err := http.NewRequest(http.MethodPost, endpoint, bytes.NewReader(raw))
+	if err != nil {
+		return "", err
 	}
-	// If the model just regurgitated one of her own old lines, make one clean
-	// retry with a hard anti-echo instruction instead of posting the repeat.
-	if err == nil && reply != "" && replyEchoesHistory(reply, hist) {
-		logger.Yellow("[Lunar Persona] echo detected, regenerating reply")
-		antiEchoPrompt := systemPrompt + "\n\nANTIECHO (prioridade máxima): a resposta que você ia dar repete uma frase antiga sua do histórico. PROIBIDO repetir frases antigas. Ignore essas frases, pense na mensagem atual e escreva uma resposta NOVA, curta e natural, sobre o que foi dito agora. Nunca use 'patroa', 'atração principal', 'espetáculo', 'sempre arrasa' ou qualquer autopromoção."
-		payload["systemInstruction"] = map[string]any{
-			"parts": []map[string]string{{"text": antiEchoPrompt}},
+	req.Header.Set("Content-Type", "application/json")
+	resp, err := personaHTTP.Do(req)
+	if err != nil {
+		return "", err
+	}
+	defer resp.Body.Close()
+	respBytes, err := io.ReadAll(io.LimitReader(resp.Body, 2<<20))
+	if err != nil {
+		return "", err
+	}
+	if resp.StatusCode != http.StatusOK {
+		return "", fmt.Errorf("gemini audio HTTP %d: %s", resp.StatusCode, string(respBytes[:min(len(respBytes), 160)]))
+	}
+	var parsed struct {
+		Candidates []struct {
+			Content struct {
+				Parts []struct {
+					Text    string `json:"text"`
+					Thought bool   `json:"thought"`
+				} `json:"parts"`
+			} `json:"content"`
+		} `json:"candidates"`
+	}
+	if err := json.Unmarshal(respBytes, &parsed); err != nil {
+		return "", err
+	}
+	if len(parsed.Candidates) == 0 {
+		return "", fmt.Errorf("empty response from Gemini")
+	}
+	var textParts []string
+	for _, p := range parsed.Candidates[0].Content.Parts {
+		if p.Thought {
+			continue
 		}
-		if retry, retryGrounded, rerr := c.callGeminiRESTWithGrounding(payload); rerr == nil && retry != "" &&
-			hasSearchEvidence(shouldSearch, usedExternalSearch, retryGrounded) && !replyEchoesHistory(retry, hist) {
-			logger.Green("[Lunar Reply] provider=gemini (anti-echo retry)")
-			return retry, nil
-		}
-		// Retry still echoed or failed: use the same anti-echo instruction on
-		// the fallback provider instead of posting the stale line. A fallback
-		// without the external snippets cannot answer a live-fact question.
-		if (!shouldSearch || usedExternalSearch) && c.cfg != nil && c.cfg.HMSAPIKey != "" {
-			if hmsReply, hmsErr := c.callHMSChatWithImage(antiEchoPrompt, hist, userMsg, imgData, imgMime); hmsErr == nil && hmsReply != "" && !replyEchoesHistory(hmsReply, hist) {
-				logger.Green("[Lunar Reply] provider=hms (anti-echo retry)")
-				return hmsReply, nil
-			} else if hmsErr != nil {
-				logger.Yellow("[Lunar Persona] HMS anti-echo fallback failed: %v", hmsErr)
-			}
-		}
-		reply, err = "", fmt.Errorf("gemini reply echoed history")
-	}
-	if err == nil && reply != "" {
-		logger.Green("[Lunar Reply] provider=gemini")
-		return reply, nil
-	}
-	// Alternative models do not get Gemini's native Search grounding. When a
-	// live/current question has no external snippets, fail closed instead of
-	// letting a fallback answer from stale training data.
-	if shouldSearch && !usedExternalSearch {
-		logger.Yellow("[Lunar Search] sem fonte verificável; bloqueando resposta sem grounding")
-		return "", fmt.Errorf("não encontrei uma fonte confiável para confirmar essa informação")
-	}
-	// Gemini unavailable (quota/rate limit): try the OpenAI-compatible
-	// provider. The same system prompt and history are sent, so persona,
-	if groqKey := strings.TrimSpace(os.Getenv("GROQ_API_KEY")); groqKey != "" {
-		logger.Yellow("[Lunar Persona] Gemini unavailable, trying Groq fallback")
-		if groqReply, groqErr := c.openAIChatWithImage("Groq", "https://api.groq.com/openai/v1", groqKey, "llama-3.3-70b-versatile", systemPrompt, hist, userMsg, nil, ""); groqErr == nil && groqReply != "" {
-			logger.Green("[Lunar Reply] provider=groq")
-			return groqReply, nil
-		} else if groqErr != nil {
-			logger.Yellow("[Lunar Persona] Groq fallback failed: %v", groqErr)
+		if text := strings.TrimSpace(p.Text); text != "" {
+			textParts = append(textParts, text)
 		}
 	}
-	if ainoKey := strings.TrimSpace(os.Getenv("AINOLOGIN_API_KEY")); ainoKey != "" {
-		logger.Yellow("[Lunar Persona] trying AINoLogin fallback")
-		if ainoReply, ainoErr := c.openAIChatWithImage("AINoLogin", "https://api.ainologin.com/v1", ainoKey, "notrack-uncensored", systemPrompt, hist, userMsg, nil, ""); ainoErr == nil && ainoReply != "" {
-			logger.Green("[Lunar Reply] provider=ainologin")
-			return ainoReply, nil
-		} else if ainoErr != nil {
-			logger.Yellow("[Lunar Persona] AINoLogin fallback failed: %v", ainoErr)
-		}
+	text := strings.Join(textParts, " ")
+	if strings.TrimSpace(text) == "" {
+		return "", fmt.Errorf("empty reply from Gemini")
 	}
-	// tone lock and anti-echo rules stay in force.
-	if c.cfg != nil && c.cfg.HMSAPIKey != "" {
-		logger.Yellow("[Lunar Persona] Gemini unavailable, trying HMS fallback")
-		if hmsReply, hmsErr := c.callHMSChatWithImage(systemPrompt, hist, userMsg, imgData, imgMime); hmsErr == nil && hmsReply != "" {
-			logger.Green("[Lunar Reply] provider=hms")
-			return hmsReply, nil
-		} else if hmsErr != nil {
-			logger.Yellow("[Lunar Persona] HMS fallback failed: %v", hmsErr)
-		}
-	}
-	if c.cfg != nil && c.cfg.TokenHarborAPIKey != "" {
-		logger.Yellow("[Lunar Persona] trying TokenHarbor fallback")
-		if thReply, thErr := c.callTokenHarborChatWithImage(systemPrompt, hist, userMsg, imgData, imgMime); thErr == nil && thReply != "" {
-			logger.Green("[Lunar Reply] provider=tokenharbor")
-			return thReply, nil
-		} else if thErr != nil {
-			logger.Yellow("[Lunar Persona] TokenHarbor fallback failed: %v", thErr)
-		}
-	}
-	// If search succeeded, answer directly from its snippets instead of
-	// inventing or going silent.
-	if len(rawSearchFacts) > 0 {
-		logger.Yellow("[Lunar Search] Gemini unavailable, replying from search snippets")
-		logger.Green("[Lunar Reply] provider=search")
-		return searchFallbackReply(rawSearchFacts), nil
-	}
-	if err == nil {
-		err = fmt.Errorf("empty gemini response")
-	}
-	return "", err
+	return text, nil
 }
 
 // searchFallbackReply turns raw search snippets into a short natural reply for

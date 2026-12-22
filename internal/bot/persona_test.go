@@ -1,7 +1,6 @@
 package bot
 
 import (
-	"fmt"
 	"net"
 	"strings"
 	"testing"
@@ -356,32 +355,6 @@ func TestMemoryFactsMustBeLiteralExcerptsOfCurrentMessage(t *testing.T) {
 	}
 }
 
-func TestGroundingPayloadAndFallback(t *testing.T) {
-	c := &Client{}
-	payload := map[string]any{
-		"contents": []any{},
-		"tools":    []map[string]any{{"google_search": map[string]any{}}},
-	}
-	// Simulate a model that rejects grounding by pointing at an invalid host.
-	// The fallback must strip tools and still be a valid payload shape.
-	if _, ok := payload["tools"]; !ok {
-		t.Fatal("expected tools in payload")
-	}
-	plain := make(map[string]any, len(payload))
-	for k, v := range payload {
-		if k != "tools" {
-			plain[k] = v
-		}
-	}
-	if _, ok := plain["tools"]; ok {
-		t.Fatal("fallback payload must not carry tools")
-	}
-	if _, ok := plain["contents"]; !ok {
-		t.Fatal("fallback must keep the rest of the payload")
-	}
-	_ = c
-}
-
 func TestMarcarKeepsCustomText(t *testing.T) {
 	reg := commands.NewRegistry()
 	commands.RegisterAll(reg)
@@ -592,43 +565,9 @@ func TestValidExternalURL(t *testing.T) {
 	}
 }
 
-func TestGeminiCircuitBreaker(t *testing.T) {
-	c := &Client{}
-	if c.geminiBlocked() {
-		t.Fatal("fresh client must not be blocked")
-	}
-	c.blockGemini()
-	if !c.geminiBlocked() {
-		t.Fatal("client must be blocked after a quota error")
-	}
-	// While blocked, calls must fail fast without touching the network.
-	if _, err := c.callGeminiREST(map[string]any{}); err == nil {
-		t.Fatal("call during cooldown must return an error")
-	}
-	// Expired window reopens the circuit.
-	c.geminiMu.Lock()
-	c.geminiBlockedUntil = time.Now().Add(-time.Second)
-	c.geminiMu.Unlock()
-	if c.geminiBlocked() {
-		t.Fatal("expired cooldown must not block")
-	}
-}
-
-func TestIsQuotaError(t *testing.T) {
-	if !isQuotaError(fmt.Errorf("gemini-3.8-flash HTTP 429: quota")) {
-		t.Fatal("429 must be detected as quota error")
-	}
-	if !isQuotaError(fmt.Errorf("RESOURCE_EXHAUSTED")) {
-		t.Fatal("RESOURCE_EXHAUSTED must be detected as quota error")
-	}
-	if isQuotaError(fmt.Errorf("HTTP 500")) || isQuotaError(nil) {
-		t.Fatal("non-quota errors must not open the circuit")
-	}
-}
-
-func TestBuildHMSMessagesWithImage(t *testing.T) {
+func TestBuildOpenAIMessagesWithImage(t *testing.T) {
 	hist := []struct{ Role, Text string }{{"user", "[Leo]: oi"}, {"model", "oi leo"}}
-	plain := buildHMSMessages("sys", hist, "[Leo]: e essa foto?", nil, "")
+	plain := buildOpenAIMessages("sys", hist, "[Leo]: e essa foto?", nil, "")
 	if len(plain) != 4 {
 		t.Fatalf("plain message count = %d, want 4", len(plain))
 	}
@@ -636,7 +575,7 @@ func TestBuildHMSMessagesWithImage(t *testing.T) {
 		t.Fatal("plain request must keep string content")
 	}
 
-	withImg := buildHMSMessages("sys", hist, "[Leo]: e essa foto?", []byte{1, 2, 3}, "image/jpeg")
+	withImg := buildOpenAIMessages("sys", hist, "[Leo]: e essa foto?", []byte{1, 2, 3}, "image/jpeg")
 	if len(withImg) != 4 {
 		t.Fatalf("image message count = %d, want 4", len(withImg))
 	}
@@ -650,14 +589,6 @@ func TestBuildHMSMessagesWithImage(t *testing.T) {
 	img, ok := parts[1]["image_url"].(map[string]string)
 	if !ok || !strings.HasPrefix(img["url"], "data:image/jpeg;base64,") {
 		t.Fatalf("image must be a data URI, got %+v", parts[1]["image_url"])
-	}
-}
-
-func TestHMSConfigDefaults(t *testing.T) {
-	c := &Client{}
-	// With no key, the fallback must fail fast instead of making a request.
-	if _, err := c.callHMSChat("system", nil, "oi"); err == nil {
-		t.Fatal("HMS call without key must return an error")
 	}
 }
 
@@ -684,16 +615,9 @@ func TestFallbackNeverAttacksFriendlyMessages(t *testing.T) {
 
 func TestOpenAIChatRejectsPrivateBaseURL(t *testing.T) {
 	c := &Client{cfg: &config.Config{}}
-	_, err := c.openAIChatWithImage("Test", "http://127.0.0.1:9999/v1", "key", "m", "sys", nil, "oi", nil, "")
+	_, err := c.openAIChatWithImage("Test", "http://127.0.0.1:9999/v1", "key", "m", "sys", nil, "oi", nil, "", 5*time.Second)
 	if err == nil || !strings.Contains(err.Error(), "non-public") {
 		t.Fatalf("private base URL must be rejected before any request, got %v", err)
-	}
-}
-
-func TestTokenHarborRequiresKey(t *testing.T) {
-	c := &Client{cfg: &config.Config{}}
-	if _, err := c.callTokenHarborChatWithImage("sys", nil, "oi", nil, ""); err == nil {
-		t.Fatal("TokenHarbor without key must return an error")
 	}
 }
 
@@ -779,32 +703,18 @@ func TestSearchAnswersRequireEvidence(t *testing.T) {
 		name            string
 		searchRequested bool
 		externalResults bool
-		geminiGrounded  bool
 		want            bool
 	}{
 		{name: "ordinary chat does not require search", want: true},
 		{name: "external snippets are evidence", searchRequested: true, externalResults: true, want: true},
-		{name: "Gemini grounding is evidence", searchRequested: true, geminiGrounded: true, want: true},
 		{name: "no source means fail closed", searchRequested: true, want: false},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			if got := hasSearchEvidence(tc.searchRequested, tc.externalResults, tc.geminiGrounded); got != tc.want {
-				t.Fatalf("hasSearchEvidence(%t, %t, %t) = %t, want %t", tc.searchRequested, tc.externalResults, tc.geminiGrounded, got, tc.want)
+			if got := hasSearchEvidence(tc.searchRequested, tc.externalResults); got != tc.want {
+				t.Fatalf("hasSearchEvidence(%t, %t) = %t, want %t", tc.searchRequested, tc.externalResults, got, tc.want)
 			}
 		})
-	}
-}
-
-func TestGeminiGroundingRequiresSourceChunks(t *testing.T) {
-	if geminiHasGroundingSources(nil) {
-		t.Fatal("missing grounding metadata must not count as evidence")
-	}
-	if geminiHasGroundingSources(&geminiGroundingMetadata{}) {
-		t.Fatal("empty grounding metadata must not count as evidence")
-	}
-	if !geminiHasGroundingSources(&geminiGroundingMetadata{GroundingChunks: []any{map[string]any{"web": "source"}}}) {
-		t.Fatal("a response with a grounding source chunk should count as evidence")
 	}
 }
 
@@ -865,5 +775,34 @@ func TestLunarMentionRegex(t *testing.T) {
 		if lunarMentionRE.MatchString(s) {
 			t.Errorf("did not expect %q to match lunarMentionRE", s)
 		}
+	}
+}
+
+func TestCrowLLMConfigFromEnv(t *testing.T) {
+	t.Setenv("CROWLLM_API_KEY", "k")
+	t.Setenv("CROWLLM_BASE_URL", "https://crowllm.com/v1")
+	t.Setenv("CROWLLM_MODEL", "nemotron-3.5-super-vl:free")
+	cfg, err := config.Load(t.TempDir())
+	if err != nil {
+		t.Fatalf("Load failed: %v", err)
+	}
+	if cfg.CrowLLMAPIKey != "k" || cfg.CrowLLMBaseURL != "https://crowllm.com/v1" {
+		t.Fatalf("env not applied: %+v", cfg)
+	}
+	if cfg.CrowLLMModel != "nemotron-3.5-super-vl:free" {
+		t.Fatalf("model = %q, want nemotron-3.5-super-vl:free", cfg.CrowLLMModel)
+	}
+}
+
+func TestCrowLLMDefaults(t *testing.T) {
+	cfg, err := config.Load(t.TempDir())
+	if err != nil {
+		t.Fatalf("Load failed: %v", err)
+	}
+	if cfg.CrowLLMBaseURL != "https://crowllm.com/v1" {
+		t.Fatalf("CrowLLMBaseURL = %q, want default https://crowllm.com/v1", cfg.CrowLLMBaseURL)
+	}
+	if cfg.CrowLLMModel != "nemotron-3.5-super-vl:free" {
+		t.Fatalf("CrowLLMModel = %q, want default nemotron-3.5-super-vl:free", cfg.CrowLLMModel)
 	}
 }

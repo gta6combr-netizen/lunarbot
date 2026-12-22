@@ -235,7 +235,7 @@
 ┗━━━━━━━━━━━━⟫
 
 ┏[ 🤖 IA ]━━━━⟫
-┣⟫ 🧠 Lunar (Gemini) → .ia
+┣⟫ 🧠 Lunar (CrowLLM) → .ia
 ┣⟫ 🐋 DeepSeek → .deepseek
 ┣⟫ 🔌 Provedores → .iaprov
 ┗━━━━━━━━━━━━⟫

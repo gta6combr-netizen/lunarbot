@@ -90,7 +90,7 @@ func registerTojiPack(r *Registry) {
 					return ctx.Reply("❗ Informe o termo de pesquisa.")
 				}
 				ctx.React("🔍")
-				out, err := ctx.Bot.AskGeminiWithMedia(promptPrefix+ctx.Q, nil, "")
+				out, err := ctx.Bot.AskAIWithMedia(promptPrefix+ctx.Q, nil, "")
 				if err != nil || out == "" {
 					return ctx.Reply("❌ Sem resposta no momento.")
 				}
@@ -295,7 +295,7 @@ func registerTojiPack(r *Registry) {
 			if ctx.Q == "" {
 				return ctx.Reply("❗ Informe seu signo. Ex: `.signo leão`")
 			}
-			out, err := ctx.Bot.AskGeminiWithMedia("Dê um horóscopo bem-humorado e curto (2 frases) de hoje para o signo: "+ctx.Q, nil, "")
+			out, err := ctx.Bot.AskAIWithMedia("Dê um horóscopo bem-humorado e curto (2 frases) de hoje para o signo: "+ctx.Q, nil, "")
 			if err != nil || out == "" {
 				return ctx.Reply("♈ Hoje é dia de sorte pra *" + ctx.Q + "*!")
 			}

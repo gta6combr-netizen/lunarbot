@@ -12,35 +12,33 @@ import (
 	"net"
 	"net/http"
 	"net/url"
-	"nyxbot-go/internal/logger"
 	"regexp"
 	"strings"
 	"time"
 )
 
-func (c *Client) AskGeminiWithMedia(prompt string, media []byte, mime string) (string, error) {
-	if c.cfg == nil || c.cfg.GeminiAPIKey == "" {
-		return "", fmt.Errorf("GEMINI_API_KEY não configurada")
+// AskAIWithMedia answers one-shot commands (horoscope, chat resume, music
+// identification, ...) with the same single chat model. It keeps no history
+// and no tools: a straight prompt -> reply.
+func (c *Client) AskAIWithMedia(prompt string, media []byte, mime string) (string, error) {
+	if strings.TrimSpace(prompt) == "" {
+		return "", fmt.Errorf("prompt required")
 	}
-	parts := []map[string]any{{"text": prompt}}
-	if len(media) > 0 && mime != "" {
-		parts = append(parts, map[string]any{
-			"inlineData": map[string]string{
-				"mimeType": mime,
-				"data":     base64.StdEncoding.EncodeToString(media),
-			},
-		})
+	if len(media) > 0 && strings.TrimSpace(mime) == "" {
+		return "", fmt.Errorf("media type missing")
 	}
-	payload := map[string]any{
-		"contents": []map[string]any{
-			{"role": "user", "parts": parts},
-		},
-		"generationConfig": map[string]any{
-			"temperature":     0.4,
-			"maxOutputTokens": 1024,
-		},
+	return c.callCrowLLMChat("", nil, prompt, media, mime)
+}
+
+// callCrowLLMChat runs one chat exchange against the CrowLLM OpenAI-compatible
+// endpoint and returns the trimmed assistant reply. It uses the same network
+// rules as other outbound HTTP calls (public host, timeout) and shares the
+// persona's HTTP transport.
+func (c *Client) callCrowLLMChat(systemPrompt string, hist []struct{ Role, Text string }, userMsg string, imgData []byte, imgMime string) (string, error) {
+	if c.cfg == nil || strings.TrimSpace(c.cfg.CrowLLMAPIKey) == "" {
+		return "", fmt.Errorf("CROWLLM_API_KEY not configured")
 	}
-	return c.callGeminiREST(payload)
+	return c.openAIChatWithImage("CrowLLM", c.cfg.CrowLLMBaseURL, c.cfg.CrowLLMAPIKey, c.cfg.CrowLLMModel, systemPrompt, hist, userMsg, imgData, imgMime, crowllmTimeout)
 }
 
 // nonPublicIP reports whether an address must be rejected before a request.
@@ -100,13 +98,16 @@ func validExternalURLWithResolver(raw string, lookup func(host string) ([]net.IP
 	return u, nil
 }
 
-// buildHMSMessages assembles the OpenAI-compatible message list. With an image,
-// the last user turn becomes typed content parts (text + image_url data URI) so
-// a multimodal provider can actually see the picture instead of answering as
-// if the attachment never existed.
-func buildHMSMessages(systemPrompt string, hist []struct{ Role, Text string }, userMsg string, imgData []byte, imgMime string) []map[string]any {
+// buildOpenAIMessages assembles the OpenAI-compatible message list. With an
+// image, the last user turn becomes typed content parts (text + image_url data
+// URI) so a multimodal provider can actually see the picture instead of
+// answering as if the attachment never existed. An empty system prompt simply
+// omits the system message, letting providers fall back to their default.
+func buildOpenAIMessages(systemPrompt string, hist []struct{ Role, Text string }, userMsg string, imgData []byte, imgMime string) []map[string]any {
 	messages := make([]map[string]any, 0, len(hist)+2)
-	messages = append(messages, map[string]any{"role": "system", "content": systemPrompt})
+	if strings.TrimSpace(systemPrompt) != "" {
+		messages = append(messages, map[string]any{"role": "system", "content": systemPrompt})
+	}
 	for _, h := range hist {
 		role := h.Role
 		if role != "assistant" && role != "user" {
@@ -128,51 +129,6 @@ func buildHMSMessages(systemPrompt string, hist []struct{ Role, Text string }, u
 	return append(messages, map[string]any{"role": "user", "content": userMsg})
 }
 
-// callHMSChat sends an OpenAI-compatible chat request to the fallback
-// provider. The system prompt and recent history are passed as messages so
-// the persona, tone lock and anti-echo rules stay in force.
-func (c *Client) callHMSChat(systemPrompt string, hist []struct{ Role, Text string }, userMsg string) (string, error) {
-	return c.callHMSChatWithImage(systemPrompt, hist, userMsg, nil, "")
-}
-
-// callHMSChatWithImage is callHMSChat plus optional image input. OpenAI-style
-// providers expect multimodal content as an array of typed parts, with the
-// image embedded as a data URI.
-func (c *Client) callHMSChatWithImage(systemPrompt string, hist []struct{ Role, Text string }, userMsg string, imgData []byte, imgMime string) (string, error) {
-	if c.cfg == nil || c.cfg.HMSAPIKey == "" {
-		return "", fmt.Errorf("HMS key not configured")
-	}
-	model := c.cfg.HMSModel
-	if model == "" {
-		model = "deepseek-v4.1-flash-free"
-	}
-	return c.openAIChatWithImage("HMS", c.cfg.HMSBaseURL, c.cfg.HMSAPIKey, model, systemPrompt, hist, userMsg, imgData, imgMime)
-}
-
-// callTokenHarborChatWithImage tries the TokenHarbor provider, walking its
-// configured model list so a model without credit does not end the chain.
-func (c *Client) callTokenHarborChatWithImage(systemPrompt string, hist []struct{ Role, Text string }, userMsg string, imgData []byte, imgMime string) (string, error) {
-	if c.cfg == nil || c.cfg.TokenHarborAPIKey == "" {
-		return "", fmt.Errorf("TokenHarbor key not configured")
-	}
-	models := c.cfg.TokenHarborModels
-	if len(models) == 0 {
-		models = []string{"deepseek-v4.1-flash:free"}
-	}
-	var lastErr error
-	for _, model := range models {
-		reply, err := c.openAIChatWithImage("TokenHarbor", c.cfg.TokenHarborBaseURL, c.cfg.TokenHarborAPIKey, model, systemPrompt, hist, userMsg, imgData, imgMime)
-		if err == nil && reply != "" {
-			return reply, nil
-		}
-		lastErr = err
-	}
-	if lastErr == nil {
-		lastErr = fmt.Errorf("TokenHarbor empty response")
-	}
-	return "", lastErr
-}
-
 // outputLimitFinishReason identifies provider responses that stopped because
 // the generated output reached its token limit, rather than finishing normally.
 func outputLimitFinishReason(reason string) bool {
@@ -186,7 +142,9 @@ func outputLimitFinishReason(reason string) bool {
 
 // openAIChatWithImage sends an OpenAI-compatible chat request. The base URL is
 // validated to be http/https on a public host before any request is made.
-func (c *Client) openAIChatWithImage(provider, baseURL, apiKey, model, systemPrompt string, hist []struct{ Role, Text string }, userMsg string, imgData []byte, imgMime string) (string, error) {
+// The timeout is caller-controlled: CrowLLM free models carry ~40s average
+// latency while legacy OpenAI-style chats used a tighter budget.
+func (c *Client) openAIChatWithImage(provider, baseURL, apiKey, model, systemPrompt string, hist []struct{ Role, Text string }, userMsg string, imgData []byte, imgMime string, timeout time.Duration) (string, error) {
 	if apiKey == "" {
 		return "", fmt.Errorf("%s key not configured", provider)
 	}
@@ -198,17 +156,17 @@ func (c *Client) openAIChatWithImage(provider, baseURL, apiKey, model, systemPro
 		return "", err
 	}
 	endpoint := strings.TrimRight(base.String(), "/") + "/chat/completions"
-	messages := buildHMSMessages(systemPrompt, hist, userMsg, imgData, imgMime)
+	messages := buildOpenAIMessages(systemPrompt, hist, userMsg, imgData, imgMime)
 	body, err := json.Marshal(map[string]any{
-		"model":    model,
-		"messages": messages,
+		"model":       model,
+		"messages":    messages,
+		"temperature": 0.4,
+		"max_tokens":  1024,
 	})
 	if err != nil {
 		return "", err
 	}
-	// Fallback providers should rescue a failed primary, not hold the user for
-	// another 25 seconds when a key/endpoint is unhealthy.
-	ctx, cancel := context.WithTimeout(context.Background(), 12*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), timeout)
 	defer cancel()
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, bytes.NewReader(body))
 	if err != nil {
@@ -251,203 +209,10 @@ func (c *Client) openAIChatWithImage(provider, baseURL, apiKey, model, systemPro
 	return strings.TrimSpace(parsed.Choices[0].Message.Content), nil
 }
 
-// geminiCooldown is how long the provider is skipped after a quota error.
-// Short enough to recover on its own, long enough to stop burning requests on
-// every incoming message.
-const geminiCooldown = 3 * time.Minute
-
-// geminiBlocked reports whether the provider is in quota cooldown.
-func (c *Client) geminiBlocked() bool {
-	c.geminiMu.Lock()
-	defer c.geminiMu.Unlock()
-	return time.Now().Before(c.geminiBlockedUntil)
-}
-
-// blockGemini opens the circuit after a quota error.
-func (c *Client) blockGemini() {
-	c.geminiMu.Lock()
-	defer c.geminiMu.Unlock()
-	c.geminiBlockedUntil = time.Now().Add(geminiCooldown)
-}
-
-// isQuotaError reports whether the error is a quota/rate-limit response, which
-// is account-wide and will not succeed on another model or retry.
-func isQuotaError(err error) bool {
-	if err == nil {
-		return false
-	}
-	s := err.Error()
-	return strings.Contains(s, "429") || strings.Contains(s, "RESOURCE_EXHAUSTED")
-}
-
-func (c *Client) callGeminiREST(payload map[string]any) (string, error) {
-	text, _, err := c.callGeminiRESTWithGrounding(payload)
-	return text, err
-}
-
-func (c *Client) callGeminiRESTWithGrounding(payload map[string]any) (string, bool, error) {
-	if c.geminiBlocked() {
-		return "", false, fmt.Errorf("gemini quota cooldown active (429)")
-	}
-	text, grounded, err := c.callGeminiModels(payload)
-	if isQuotaError(err) {
-		c.blockGemini()
-		logger.Yellow("[Lunar Model] quota exhausted, skipping Gemini for %s", geminiCooldown)
-		return "", false, err
-	}
-	if err == nil && text != "" {
-		return text, grounded, nil
-	}
-	// Google Search grounding is model-dependent. Retry without it only when
-	// the API explicitly rejected the grounding/tool field; other errors will
-	// not improve by replaying the same request.
-	lowerErr := ""
-	if err != nil {
-		lowerErr = strings.ToLower(err.Error())
-	}
-	groundingRejected := strings.Contains(lowerErr, "http 400") &&
-		(strings.Contains(lowerErr, "tool") || strings.Contains(lowerErr, "google_search") || strings.Contains(lowerErr, "grounding"))
-	if _, hasTools := payload["tools"]; hasTools && groundingRejected {
-		plain := make(map[string]any, len(payload))
-		for k, v := range payload {
-			if k != "tools" {
-				plain[k] = v
-			}
-		}
-		if plainText, plainGrounded, plainErr := c.callGeminiModels(plain); plainErr == nil && plainText != "" {
-			logger.Yellow("[Lunar Search] grounding unsupported by model; caller must validate result")
-			logger.Cyan("[Lunar Model] provider=gemini (ungrounded retry)")
-			return plainText, plainGrounded, nil
-		}
-	}
-	if err == nil {
-		err = fmt.Errorf("empty gemini response")
-	}
-	return "", false, err
-}
-
-type geminiGroundingMetadata struct {
-	GroundingChunks []any `json:"groundingChunks"`
-}
-
-func geminiHasGroundingSources(metadata *geminiGroundingMetadata) bool {
-	return metadata != nil && len(metadata.GroundingChunks) > 0
-}
-
-func (c *Client) callGeminiModels(payload map[string]any) (string, bool, error) {
-	raw, err := json.Marshal(payload)
-	if err != nil {
-		return "", false, err
-	}
-
-	// Bound both the whole fallback chain and each model attempt. A 429 or a
-	// payload/auth error is account/request-wide, so trying more model names
-	// cannot help and only makes the user wait longer.
-	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
-	defer cancel()
-
-	var lastErr error
-	for _, model := range lunarModels {
-		if err := ctx.Err(); err != nil {
-			lastErr = err
-			logger.Yellow("[Lunar Model] orçamento de tempo esgotado, abortando cadeia")
-			break
-		}
-		endpoint := fmt.Sprintf("https://generativelanguage.googleapis.com/v1beta/models/%s:generateContent?key=%s", model, url.QueryEscape(c.cfg.GeminiAPIKey))
-		requestCtx, cancelRequest := context.WithTimeout(ctx, 10*time.Second)
-		req, err := http.NewRequestWithContext(requestCtx, http.MethodPost, endpoint, bytes.NewReader(raw))
-		if err != nil {
-			cancelRequest()
-			lastErr = err
-			continue
-		}
-		req.Header.Set("Content-Type", "application/json")
-		started := time.Now()
-		resp, err := personaHTTP.Do(req)
-		if err != nil {
-			cancelRequest()
-			lastErr = err
-			logger.Yellow("[Lunar Model] %s request failed after %s: %v", model, time.Since(started), err)
-			continue
-		}
-		respBytes, readErr := io.ReadAll(io.LimitReader(resp.Body, 2<<20))
-		status := resp.StatusCode
-		resp.Body.Close()
-		cancelRequest()
-		if readErr != nil {
-			lastErr = readErr
-			continue
-		}
-		if status != http.StatusOK {
-			lastErr = fmt.Errorf("%s HTTP %d: %s", model, status, string(respBytes[:min(len(respBytes), 180)]))
-			logger.Yellow("[Lunar Model] %v", lastErr)
-			if status == http.StatusBadRequest || status == http.StatusUnauthorized ||
-				status == http.StatusForbidden || status == http.StatusTooManyRequests {
-				return "", false, lastErr
-			}
-			// 404/5xx are often model-specific or transient; move to the next
-			// candidate immediately instead of retrying this one after a sleep.
-			continue
-		}
-
-		var parsed struct {
-			Candidates []struct {
-				Content struct {
-					Parts []struct {
-						Text    string `json:"text"`
-						Thought bool   `json:"thought"`
-					} `json:"parts"`
-				} `json:"content"`
-				FinishReason     string                    `json:"finishReason"`
-				GroundingMetadata *geminiGroundingMetadata `json:"groundingMetadata"`
-			} `json:"candidates"`
-		}
-		if err := json.Unmarshal(respBytes, &parsed); err != nil {
-			lastErr = err
-			continue
-		}
-		if len(parsed.Candidates) == 0 {
-			lastErr = fmt.Errorf("%s empty candidates", model)
-			continue
-		}
-		if outputLimitFinishReason(parsed.Candidates[0].FinishReason) {
-			lastErr = fmt.Errorf("%s response reached output token limit", model)
-			logger.Yellow("[Lunar Model] %s hit maxOutputTokens; trying next model", model)
-			continue
-		}
-		if len(parsed.Candidates[0].Content.Parts) == 0 {
-			lastErr = fmt.Errorf("%s empty candidates", model)
-			continue
-		}
-
-		var textParts []string
-		for _, p := range parsed.Candidates[0].Content.Parts {
-			// Thinking models (Gemini 3.x, Gemma 4) emit the reasoning as a
-			// separate part flagged thought=true. Joining it would leak the
-			// model's internal monologue into the chat.
-			if p.Thought {
-				continue
-			}
-			if text := strings.TrimSpace(p.Text); text != "" {
-				textParts = append(textParts, text)
-			}
-		}
-		if text := strings.Join(textParts, " "); text != "" {
-			grounded := geminiHasGroundingSources(parsed.Candidates[0].GroundingMetadata)
-			if _, searchRequested := payload["tools"]; searchRequested && !grounded {
-				lastErr = fmt.Errorf("%s returned no grounding sources", model)
-				logger.Yellow("[Lunar Search] %s returned text without source chunks; trying next model", model)
-				continue
-			}
-			logger.Cyan("[Perf] Gemini %s respondeu em %s (grounded=%t)", model, time.Since(started), grounded)
-			return text, grounded, nil
-		}
-	}
-	if lastErr == nil {
-		lastErr = fmt.Errorf("empty gemini response")
-	}
-	return "", false, lastErr
-}
+// crowllmTimeout bounds a single chat request. The free tier reports average
+// latencies around 40s, so the caller must wait longer than a legacy provider
+// would tolerate without holding the queue indefinitely.
+const crowllmTimeout = 45 * time.Second
 
 // tavilySearch queries Tavily and returns compact snippets for prompt context.
 func (c *Client) tavilySearch(ctx context.Context, query string) (string, error) {
@@ -605,10 +370,12 @@ func needsWebSearch(body string) bool {
 	return strings.Contains(cleaned, "?") && freshnessCueRE.MatchString(lower)
 }
 
-// hasSearchEvidence prevents fallback models from answering time-sensitive
-// questions unless a real search source or Gemini grounding was returned.
-func hasSearchEvidence(searchRequested, externalResults, geminiGrounded bool) bool {
-	return !searchRequested || externalResults || geminiGrounded
+// hasSearchEvidence reports whether the reply is grounded for a live-fact
+// question. External search snippets are the only evidence the model chain
+// carries: the CrowLLM chat call has no native search grounding, so a reply
+// to a search-worthy question without external snippets must not be shown.
+func hasSearchEvidence(searchRequested, externalResults bool) bool {
+	return !searchRequested || externalResults
 }
 
 func lunarFallbackReply(senderName, body string, isDono bool, ownerName string, hasMedia bool) string {

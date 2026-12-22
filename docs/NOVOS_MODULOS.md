@@ -107,7 +107,7 @@ tratamento de erro estão cobertos por teste.
 | Comando | Backend |
 |---|---|
 | `.deepseek <pergunta>` | TokenHarbor, `deepseek-v4.1-flash:free` |
-| `.iaprov` | lista Gemini/HMS/TokenHarbor e os modelos configurados |
+| `.iaprov` | lista CrowLLM (chat principal)/Gemini (voz/áudio + .fotoia)/HMS/TokenHarbor e os modelos configurados |
 
 Env: `TOKENHARBOR_API_KEY`, `TOKENHARBOR_BASE_URL`, `TOKENHARBOR_MODELS`,
 `IA_MODEL_DEEPSEEK` (opcional). Os provedores Claude/GPT/Mistral/Groq/Codestral/

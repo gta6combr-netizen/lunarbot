@@ -141,7 +141,7 @@ func (b *simulationBot) SynthesizeVoice(string) ([]byte, error) {
 	return nil, errSimulationExternalCall
 }
 
-func (b *simulationBot) AskGeminiWithMedia(string, []byte, string) (string, error) {
+func (b *simulationBot) AskAIWithMedia(string, []byte, string) (string, error) {
 	return "", errSimulationExternalCall
 }
 
