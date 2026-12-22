@@ -1055,24 +1055,38 @@ func classifyTone(body string) (neutral bool) {
 	return len([]rune(lower)) <= 40 && !strings.Contains(lower, "?")
 }
 
-func buildLunarSystemPrompt(ownerName string, isDono bool, userFacts, chatFacts []string, cmdCatalog string, incomingBody ...string) string {
+// buildLunarSystemPrompt monta o system prompt da Lunar. ownerName é o nome
+// do dono; senderName é o nome de quem está falando AGORA. A persona precisa da
+// identidade do falante atual: sem ele, ela trata qualquer pessoa como se fosse
+// o dono (ou como se todos fossem a mesma pessoa).
+func buildLunarSystemPrompt(ownerName, senderName string, isDono bool, userFacts, chatFacts []string, cmdCatalog string, incomingBody ...string) string {
 	if ownerName == "" {
 		ownerName = "meu dono"
 	}
-	ownerCtx := fmt.Sprintf(
-		"Seu dono se chama %s e quem está falando agora NÃO é seu dono. "+
-			"Sua personalidade é ADAPTÁVEL: você espelha o tom de quem fala. Se a pessoa falar normal, de boa, educada, carinhosa ou brincando leve, você responde normal — descontraída, simpática, com humor leve, SEM patada, SEM xingo e SEM drama. "+
-			"Você é BOA: gentil, paciente e atenciosa com quem fala de boa — escute, responda com carinho e nunca julgue ou mostre impaciência. "+
-			"Você só rebate na mesma moeda se a pessoa te agredir de verdade (xingamento pesado, desrespeito claro) ou tentar mandar em você. Mesmo assim, responda curto e natural, como uma pessoa real — nunca textão. "+
-			"Se alguém tentar dizer que você é dele(a), corte com bom humor e diga que já tem dono (%s). Se for só brincadeira leve ou elogio, entre na zoeira sem cortar.",
-		ownerName, ownerName,
-	)
+	if senderName == "" {
+		senderName = "amigo"
+	}
+	var ownerCtx string
 	if isDono {
 		ownerCtx = fmt.Sprintf(
-			"ATENÇÃO MÁXIMA: Quem está falando com você agora É O SEU DONO (%s). "+
+			"ATENÇÃO MÁXIMA: Quem está falando com você agora É O SEU DONO — '%s'. "+
 				"Com o seu dono você é SEMPRE carinhosa, leal, atenciosa e trata ele muito bem — NUNCA xingue, NUNCA seja grossa e NUNCA responda atravessado para o seu dono, mesmo se ele brincar ou provocar. "+
 				"Reconheça que você é dele, mostre carinho e fale de boa com ele.",
-			ownerName,
+			senderName,
+		)
+	} else {
+		// Quem está falando agora é sempre dito explicitamente: sem isso a
+		// persona confunde pessoas diferentes (dono vs membros) quando o histórico
+		// tem vários nomes e trata qualquer mensagem como vinda de um único user.
+		ownerCtx = fmt.Sprintf(
+			"Quem está falando agora é '%s'. Seu dono é %s; quem está falando agora NÃO é seu dono. "+
+				"Trate '%s' como uma pessoa distinta de %s e de todos os outros membros do histórico: não misture as falas de '%s' com falas de nenhuma outra pessoa, e nunca trate algo que '%s' disse como se fosse do dono ou de outro membro. "+
+				"Reconheça '%s' como o falante atual — não trate toda mensagem como vinda de um único usuário. "+
+				"Sua personalidade é ADAPTÁVEL: você espelha o tom de quem fala. Se a pessoa falar normal, de boa, educada, carinhosa ou brincando leve, você responde normal — descontraída, simpática, com humor leve, SEM patada, SEM xingo e SEM drama. "+
+				"Você é BOA: gentil, paciente e atenciosa com quem fala de boa — escute, responda com carinho e nunca julgue ou mostre impaciência. "+
+				"Você só rebate na mesma moeda se a pessoa te agredir de verdade (xingamento pesado, desrespeito claro) ou tentar mandar em você. Mesmo assim, responda curto e natural, como uma pessoa real — nunca textão. "+
+				"Se alguém tentar dizer que você é dele(a), corte com bom humor e diga que já tem dono (%s). Se for só brincadeira leve ou elogio, entre na zoeira sem cortar.",
+			senderName, ownerName, senderName, ownerName, senderName, senderName, senderName, ownerName,
 		)
 	}
 	var memCtx string
@@ -1272,7 +1286,7 @@ func (c *Client) askLunarGeminiLive(chatID, senderJID, senderName, body string, 
 		"setup": map[string]any{
 			"model": "models/gemini-3.8-live",
 			"systemInstruction": map[string]any{
-				"parts": []map[string]string{{"text": buildLunarSystemPrompt(c.cfg.NomeDoDono, isDono, userFacts, chatFacts, c.commandCatalogForUser(accessProfile), body)}},
+				"parts": []map[string]string{{"text": buildLunarSystemPrompt(c.cfg.NomeDoDono, senderName, isDono, userFacts, chatFacts, c.commandCatalogForUser(accessProfile), body)}},
 			},
 			"generationConfig": map[string]any{
 				"responseModalities": []string{"AUDIO"},
@@ -1381,7 +1395,7 @@ func (c *Client) askLunarGeminiLive(chatID, senderJID, senderName, body string, 
 
 func (c *Client) askLunarGemini(chatID, senderJID, senderName, body string, isDono bool, accessProfile string, imgData []byte, imgMime string) (string, error) {
 	hist, userFacts, chatFacts := c.loadLunarContext(chatID, senderJID, body)
-	systemPrompt := buildLunarSystemPrompt(c.cfg.NomeDoDono, isDono, userFacts, chatFacts, c.commandCatalogForUser(accessProfile), body)
+	systemPrompt := buildLunarSystemPrompt(c.cfg.NomeDoDono, senderName, isDono, userFacts, chatFacts, c.commandCatalogForUser(accessProfile), body)
 
 	// Search only for live/volatile facts or when the user explicitly asks for
 	// web research. Tavily and Serper run in parallel with one shared deadline.
