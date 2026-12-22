@@ -526,12 +526,18 @@ func preferredJID(ctx *Context, candidates ...types.JID) types.JID {
 }
 
 // displayNameForJIDString parses a raw stored JID/number and renders it.
+// types.ParseJID never errors on a string without "@" — it stores the whole
+// string as the server and leaves the user empty — so a bare number must be
+// validated explicitly (has a user part and a real @server) before it is
+// trusted as a JID; otherwise it falls back to digit extraction or the raw
+// text.
 func displayNameForJIDString(ctx *Context, raw string) string {
 	if raw == "" {
 		return ""
 	}
-	j, err := types.ParseJID(strings.TrimSpace(raw))
-	if err != nil || j.IsEmpty() {
+	raw = strings.TrimSpace(raw)
+	j, err := types.ParseJID(raw)
+	if err != nil || j.IsEmpty() || j.User == "" {
 		digits := cleanDigits(raw)
 		if digits != "" {
 			j = types.NewJID(digits, types.DefaultUserServer)
