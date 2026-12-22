@@ -107,12 +107,17 @@ tratamento de erro estão cobertos por teste.
 | Comando | Backend |
 |---|---|
 | `.deepseek <pergunta>` | TokenHarbor, `deepseek-v4.1-flash:free` |
-| `.iaprov` | lista Gemini/HMS/TokenHarbor e os modelos configurados |
+| `.iaprov` | lista Gemini/Groq/TokenHarbor e os modelos configurados |
 
 Env: `TOKENHARBOR_API_KEY`, `TOKENHARBOR_BASE_URL`, `TOKENHARBOR_MODELS`,
-`IA_MODEL_DEEPSEEK` (opcional). Os provedores Claude/GPT/Mistral/Groq/Codestral/
-Meta existem no catálogo do TokenHarbor, mas exigem plano pago nesta conta; não
-foram registrados para não criar entradas de menu que só retornam erro.
+`IA_MODEL_DEEPSEEK` (opcional), `GROQ_API_KEY` (opcional, fallback de texto).
+A cadeia de chat é Gemini (principal, com imagem) → Groq (fallback, somente
+texto; `GROQ_API_KEY` opcional) → TokenHarbor (fallback, com imagem). Groq é
+pulado quando a mensagem traz imagem — `llama-3.3-70b-versatile` é modelo de
+texto e não enxerga nada, então a mensagem vai direto pro TokenHarbor. Os
+provedores Claude/GPT/Mistral/Codestral/Meta existem no catálogo do
+TokenHarbor, mas exigem plano pago nesta conta; não foram registrados para não
+criar entradas de menu que só retornam erro.
 
 ## 8. Não implementado nesta etapa
 

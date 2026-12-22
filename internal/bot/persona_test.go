@@ -626,9 +626,9 @@ func TestIsQuotaError(t *testing.T) {
 	}
 }
 
-func TestBuildHMSMessagesWithImage(t *testing.T) {
+func TestBuildOpenAIMessagesWithImage(t *testing.T) {
 	hist := []struct{ Role, Text string }{{"user", "[Leo]: oi"}, {"model", "oi leo"}}
-	plain := buildHMSMessages("sys", hist, "[Leo]: e essa foto?", nil, "")
+	plain := buildOpenAIMessages("sys", hist, "[Leo]: e essa foto?", nil, "")
 	if len(plain) != 4 {
 		t.Fatalf("plain message count = %d, want 4", len(plain))
 	}
@@ -636,7 +636,7 @@ func TestBuildHMSMessagesWithImage(t *testing.T) {
 		t.Fatal("plain request must keep string content")
 	}
 
-	withImg := buildHMSMessages("sys", hist, "[Leo]: e essa foto?", []byte{1, 2, 3}, "image/jpeg")
+	withImg := buildOpenAIMessages("sys", hist, "[Leo]: e essa foto?", []byte{1, 2, 3}, "image/jpeg")
 	if len(withImg) != 4 {
 		t.Fatalf("image message count = %d, want 4", len(withImg))
 	}
@@ -650,14 +650,6 @@ func TestBuildHMSMessagesWithImage(t *testing.T) {
 	img, ok := parts[1]["image_url"].(map[string]string)
 	if !ok || !strings.HasPrefix(img["url"], "data:image/jpeg;base64,") {
 		t.Fatalf("image must be a data URI, got %+v", parts[1]["image_url"])
-	}
-}
-
-func TestHMSConfigDefaults(t *testing.T) {
-	c := &Client{}
-	// With no key, the fallback must fail fast instead of making a request.
-	if _, err := c.callHMSChat("system", nil, "oi"); err == nil {
-		t.Fatal("HMS call without key must return an error")
 	}
 }
 
