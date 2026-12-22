@@ -107,10 +107,16 @@ tratamento de erro estão cobertos por teste.
 | Comando | Backend |
 |---|---|
 | `.deepseek <pergunta>` | TokenHarbor, `deepseek-v4.1-flash:free` |
-| `.iaprov` | lista CrowLLM (chat principal)/Gemini (voz/áudio + .fotoia)/HMS/TokenHarbor e os modelos configurados |
+| `.iaprov` | lista CrowLLM (chat principal: `texto` p/ mensagens comuns e `visão` p/ imagens)/Gemini (voz/áudio + .fotoia)/HMS/TokenHarbor e os modelos configurados |
 
 Env: `TOKENHARBOR_API_KEY`, `TOKENHARBOR_BASE_URL`, `TOKENHARBOR_MODELS`,
-`IA_MODEL_DEEPSEEK` (opcional). Os provedores Claude/GPT/Mistral/Groq/Codestral/
+`IA_MODEL_DEEPSEEK` (opcional).
+
+O chat da Lunar usa **CrowLLM** (`https://crowllm.com/v1`): mensagens de texto
+usam `nemotron-3.5-lightning-30b-a3b:free` (~15s de latência, 87% de
+sucesso 24h); mensagens com imagem (figurinhas/fotos) usam
+`glm-4.6v-flash:free` (~30s, 92,9% de sucesso, visão). Troca via
+`CROWLLM_MODEL` / `CROWLLM_VISION_MODEL`. Os provedores Claude/GPT/Mistral/Groq/Codestral/
 Meta existem no catálogo do TokenHarbor, mas exigem plano pago nesta conta; não
 foram registrados para não criar entradas de menu que só retornam erro.
 

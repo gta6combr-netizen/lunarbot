@@ -118,11 +118,16 @@ func registerIAProviders(r *Registry) {
 			sb.WriteString("🤖 *Provedores de IA*\n\n")
 			sb.WriteString(lines(ctx.Config.CrowLLMAPIKey != "", "CrowLLM (chat principal)"))
 			if ctx.Config.CrowLLMAPIKey != "" {
-				model := strings.TrimSpace(ctx.Config.CrowLLMModel)
-				if model == "" {
-					model = "nemotron-3.5-super-vl:free"
+				textModel := strings.TrimSpace(ctx.Config.CrowLLMModel)
+				if textModel == "" {
+					textModel = "nemotron-3.5-lightning-30b-a3b:free"
 				}
-				sb.WriteString("   modelo: " + model + "\n")
+				visionModel := strings.TrimSpace(ctx.Config.CrowLLMVisionModel)
+				if visionModel == "" {
+					visionModel = "glm-4.6v-flash:free"
+				}
+				sb.WriteString("   texto: " + textModel + "\n")
+				sb.WriteString("   visão: " + visionModel + "\n")
 			}
 			sb.WriteString(lines(ctx.Config.GeminiAPIKey != "", "Gemini (voz/áudio + .fotoia)"))
 			sb.WriteString(lines(ctx.Config.HMSAPIKey != "", "HMS (comando manual)"))

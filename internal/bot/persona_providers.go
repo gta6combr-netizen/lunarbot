@@ -18,8 +18,9 @@ import (
 )
 
 // AskAIWithMedia answers one-shot commands (horoscope, chat resume, music
-// identification, ...) with the same single chat model. It keeps no history
-// and no tools: a straight prompt -> reply.
+// identification, ...) with the same CrowLLM chat models. Images go to the
+// vision model, everything else to the text model. It keeps no history and no
+// tools: a straight prompt -> reply.
 func (c *Client) AskAIWithMedia(prompt string, media []byte, mime string) (string, error) {
 	if strings.TrimSpace(prompt) == "" {
 		return "", fmt.Errorf("prompt required")
@@ -30,6 +31,23 @@ func (c *Client) AskAIWithMedia(prompt string, media []byte, mime string) (strin
 	return c.callCrowLLMChat("", nil, prompt, media, mime)
 }
 
+// crowllmModel picks the model for one exchange. Images go to the vision
+// model; everything else goes to the text model. The vision model is only
+// used when there is actually an image to look at — sending one to the
+// text model would make it fail or hallucinate a description.
+func (c *Client) crowllmModel(imgData []byte, imgMime string) string {
+	textModel := strings.TrimSpace(c.cfg.CrowLLMModel)
+	if textModel == "" {
+		textModel = "nemotron-3.5-lightning-30b-a3b:free"
+	}
+	if len(imgData) > 0 && strings.HasPrefix(strings.ToLower(strings.TrimSpace(imgMime)), "image/") {
+		if visionModel := strings.TrimSpace(c.cfg.CrowLLMVisionModel); visionModel != "" {
+			return visionModel
+		}
+	}
+	return textModel
+}
+
 // callCrowLLMChat runs one chat exchange against the CrowLLM OpenAI-compatible
 // endpoint and returns the trimmed assistant reply. It uses the same network
 // rules as other outbound HTTP calls (public host, timeout) and shares the
@@ -38,7 +56,7 @@ func (c *Client) callCrowLLMChat(systemPrompt string, hist []struct{ Role, Text 
 	if c.cfg == nil || strings.TrimSpace(c.cfg.CrowLLMAPIKey) == "" {
 		return "", fmt.Errorf("CROWLLM_API_KEY not configured")
 	}
-	return c.openAIChatWithImage("CrowLLM", c.cfg.CrowLLMBaseURL, c.cfg.CrowLLMAPIKey, c.cfg.CrowLLMModel, systemPrompt, hist, userMsg, imgData, imgMime, crowllmTimeout)
+	return c.openAIChatWithImage("CrowLLM", c.cfg.CrowLLMBaseURL, c.cfg.CrowLLMAPIKey, c.crowllmModel(imgData, imgMime), systemPrompt, hist, userMsg, imgData, imgMime, crowllmTimeout)
 }
 
 // nonPublicIP reports whether an address must be rejected before a request.
