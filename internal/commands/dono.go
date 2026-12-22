@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"runtime"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -51,7 +52,19 @@ func registerDono(r *Registry) {
 		Description: "Lista donos extras",
 		Execute: func(ctx *Context) error {
 			list := ctx.DB.ListDonos()
-			return ctx.Reply(fmt.Sprintf("👑 *Dono principal:* %s\n*Extras:*\n%s", ctx.Config.NumeroDoDono, strings.Join(list, "\n")))
+			var mentions []string
+			var sb strings.Builder
+			sb.WriteString("👑 *Dono principal:* ")
+			sb.WriteString(donoLine(ctx, ctx.Config.NumeroDoDono, &mentions))
+			if len(list) == 0 {
+				sb.WriteString("\n*Extras:* nenhum")
+				return ctx.Bot.SendText(ctx.From, strings.TrimRight(sb.String(), "\n"), mentions...)
+			}
+			sb.WriteString("\n*Extras:*\n")
+			for _, entry := range list {
+				sb.WriteString("• " + donoLine(ctx, entry, &mentions) + "\n")
+			}
+			return ctx.Bot.SendText(ctx.From, strings.TrimRight(sb.String(), "\n"), mentions...)
 		},
 	})
 
@@ -509,6 +522,154 @@ func preferredJID(ctx *Context, candidates ...types.JID) types.JID {
 		}
 	}
 	return types.EmptyJID
+}
+
+// parseDonoJID turns a raw stored JID/number into a usable JID.
+// types.ParseJID never errors on a bare number — it treats the whole string as
+// the server and leaves the user empty — so only an entry with a real "@server"
+// and a user is trusted as-is; otherwise digits are extracted into a phone JID.
+func parseDonoJID(ctx *Context, raw string) types.JID {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return types.EmptyJID
+	}
+	j, err := types.ParseJID(raw)
+	if err == nil && !j.IsEmpty() && j.User != "" {
+		j = j.ToNonAD()
+		if j.Server != types.DefaultUserServer && ctx != nil && ctx.Bot != nil {
+			if pn := ctx.Bot.ResolvePN(j); !pn.IsEmpty() && pn.Server != types.HiddenUserServer {
+				j = pn.ToNonAD()
+			}
+		}
+		return j
+	}
+	digits := cleanDigits(raw)
+	if digits == "" {
+		return types.EmptyJID
+	}
+	return types.NewJID(digits, types.DefaultUserServer)
+}
+
+// displayNameForJIDString parses a raw stored JID/number and renders it.
+func displayNameForJIDString(ctx *Context, raw string) string {
+	j := parseDonoJID(ctx, raw)
+	if j.IsEmpty() {
+		if strings.TrimSpace(raw) == "" {
+			return ""
+		}
+		return strings.TrimSpace(raw)
+	}
+	return displayNameForJID(ctx, j)
+}
+
+// displayNameForJID turns a dono JID into a legible contact label. Raw JIDs
+// ("55948...@s.whatsapp.net") and bare numbers look like emails to the chat,
+// so the contact's push name / full name is shown whenever it is known.
+func displayNameForJID(ctx *Context, j types.JID) string {
+	if j.IsEmpty() {
+		return ""
+	}
+	resolved := j.ToNonAD()
+	if resolved.Server != types.DefaultUserServer && ctx != nil && ctx.Bot != nil {
+		if pn := ctx.Bot.ResolvePN(resolved); !pn.IsEmpty() && pn.Server != types.HiddenUserServer {
+			resolved = pn.ToNonAD()
+		}
+	}
+	for _, name := range contactNames(ctx, resolved) {
+		if name = strings.TrimSpace(name); name != "" {
+			return name
+		}
+	}
+	if resolved.Server == types.DefaultUserServer && resolved.User != "" {
+		return "+" + resolved.User
+	}
+	return resolved.String()
+}
+
+// formatWhatsAppNumber renders a BR phone as WhatsApp does: "+55 (22) 9XXXX-XXXX"
+// for mobiles (13-digit), "+55 (22) XXXX-XXXX" for landlines (12-digit). Anything
+// else keeps the raw digits.
+func formatWhatsAppNumber(digits string) string {
+	if !strings.HasPrefix(digits, "55") {
+		return "+" + digits
+	}
+	if len(digits) == 13 {
+		rest := digits[4:]
+		return fmt.Sprintf("+55 (%s) %s-%s", digits[2:4], rest[:5], rest[5:])
+	}
+	if len(digits) == 12 {
+		rest := digits[4:]
+		return fmt.Sprintf("+55 (%s) %s-%s", digits[2:4], rest[:4], rest[4:])
+	}
+	return "+" + digits
+}
+
+// groupParticipantFor returns the participant of the current group whose
+// identity matches the dono JID (phone number, own JID or LID).
+func groupParticipantFor(ctx *Context, j types.JID) *types.GroupParticipant {
+	if ctx == nil || !ctx.IsGroup || ctx.GroupInfo == nil || j.IsEmpty() {
+		return nil
+	}
+	for i := range ctx.GroupInfo.Participants {
+		p := &ctx.GroupInfo.Participants[i]
+		if p.JID.ToNonAD() == j || p.PhoneNumber.ToNonAD() == j {
+			return p
+		}
+		if !p.LID.IsEmpty() && p.LID.ToNonAD() == j {
+			return p
+		}
+	}
+	return nil
+}
+
+// donoLine renders one .listdono row: the contact's name and, when the person
+// is in the current group, a @mention tag (number stays hidden); otherwise the
+// WhatsApp-style number. Empty entries keep the raw text rather than lying.
+func donoLine(ctx *Context, raw string, mentions *[]string) string {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return "desconhecido"
+	}
+	j := parseDonoJID(ctx, raw)
+	if j.IsEmpty() {
+		return raw
+	}
+	name := ""
+	for _, n := range contactNames(ctx, j) {
+		if n = strings.TrimSpace(n); n != "" {
+			name = n
+			break
+		}
+	}
+	if ctx != nil && ctx.IsGroup && ctx.GroupInfo != nil {
+		if p := groupParticipantFor(ctx, j); p != nil {
+			if name == "" {
+				name = strings.TrimSpace(p.DisplayName)
+			}
+			tag := mentionTag(p.JID)
+			if len(tag) > 1 && !slices.Contains(*mentions, p.JID.String()) {
+				*mentions = append(*mentions, p.JID.String())
+			}
+			if name != "" {
+				return name + " " + tag
+			}
+			return tag
+		}
+	}
+	number := ""
+	if j.Server == types.DefaultUserServer && j.User != "" {
+		number = formatWhatsAppNumber(j.User)
+	}
+	if name == "" {
+		if number != "" {
+			return number
+		}
+		return j.String()
+	}
+	if number == "" {
+		return name
+	}
+	return name + " " + number
 }
 
 func contactNames(ctx *Context, j types.JID) []string {

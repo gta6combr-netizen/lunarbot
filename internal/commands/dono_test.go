@@ -1,6 +1,7 @@
 package commands
 
 import (
+	"strings"
 	"testing"
 
 	"go.mau.fi/whatsmeow/types"
@@ -60,5 +61,104 @@ func TestNormalizeName(t *testing.T) {
 	}
 	if normalizeName("Ryan Derson😍") != normalizeName("@ryanderson") {
 		t.Fatal("nomes equivalentes não batem")
+	}
+}
+
+func TestDisplayNameForJIDString(t *testing.T) {
+	cases := []struct {
+		raw  string
+		want string
+	}{
+		{"", ""},
+		// Raw JIDs and bare numbers must never leak into the chat as email-like
+		// "@s.whatsapp.net" strings. Without a contact store they fall back to
+		// a clean "+<phone>".
+		{"559484364910@s.whatsapp.net", "+559484364910"},
+		{"559484364910", "+559484364910"},
+		{"+55 94 99999-9999", "+5594999999999"},
+		{"lucro-nao-email", "lucro-nao-email"},
+	}
+	for _, c := range cases {
+		ctx := &Context{}
+		if got := displayNameForJIDString(ctx, c.raw); got != c.want {
+			t.Errorf("displayNameForJIDString(%q) = %q, quer %q", c.raw, got, c.want)
+		}
+	}
+}
+
+func TestDisplayNameForJIDFallback(t *testing.T) {
+	ctx := &Context{}
+	if got := displayNameForJID(ctx, types.EmptyJID); got != "" {
+		t.Errorf("displayNameForJID(empty) = %q, quer vazia", got)
+	}
+	// A JID with no contact store available must fall back to the phone.
+	j := types.NewJID("55229989905049", types.DefaultUserServer)
+	if got := displayNameForJID(ctx, j); got != "+55229989905049" {
+		t.Errorf("displayNameForJID = %q, quer %q", got, "+55229989905049")
+	}
+}
+
+func TestFormatWhatsAppNumber(t *testing.T) {
+	cases := []struct {
+		digits string
+		want   string
+	}{
+		{"5522900012345", "+55 (22) 90001-2345"},
+		{"5594999999999", "+55 (94) 99999-9999"},
+		{"552298965409", "+55 (22) 9896-5409"},
+		{"55229989905049", "+55229989905049"},
+		{"1234567890", "+1234567890"},
+	}
+	for _, c := range cases {
+		if got := formatWhatsAppNumber(c.digits); got != c.want {
+			t.Errorf("formatWhatsAppNumber(%q) = %q, quer %q", c.digits, got, c.want)
+		}
+	}
+}
+
+func TestDonoLineShowsNumberOutsideGroup(t *testing.T) {
+	ctx := &Context{}
+	var mentions []string
+	// Fora do grupo: nome desconhecido → número WhatsApp sozinho.
+	got := donoLine(ctx, "5522900012345", &mentions)
+	if got != "+55 (22) 90001-2345" {
+		t.Fatalf("donoLine fora do grupo = %q, quer %q", got, "+55 (22) 90001-2345")
+	}
+	if len(mentions) != 0 {
+		t.Fatalf("não deveria haver menções fora do grupo: %v", mentions)
+	}
+	// Vazio → desconhecido.
+	if got := donoLine(ctx, "", &mentions); got != "desconhecido" {
+		t.Fatalf("donoLine vazio = %q, quer desconhecido", got)
+	}
+	// Texto não-numérico → passa o raw.
+	if got := donoLine(ctx, "lucro-nao-email", &mentions); got != "lucro-nao-email" {
+		t.Fatalf("donoLine raw = %q", got)
+	}
+}
+
+func TestDonoLineMentionsWhenInGroup(t *testing.T) {
+	owner := types.NewJID("5522900012345", types.DefaultUserServer)
+	ctx := &Context{
+		IsGroup: true,
+		GroupInfo: &types.GroupInfo{
+			Participants: []types.GroupParticipant{
+				{JID: owner, PhoneNumber: owner, DisplayName: "Lucas"},
+			},
+		},
+	}
+	var mentions []string
+	got := donoLine(ctx, "5522900012345", &mentions)
+	if got != "Lucas @5522900012345" {
+		t.Fatalf("donoLine no grupo = %q, quer %q", got, "Lucas @5522900012345")
+	}
+	if len(mentions) != 1 || mentions[0] != "5522900012345@s.whatsapp.net" {
+		t.Fatalf("mentions = %v", mentions)
+	}
+	// Sem número no grupo nem fora: o número só sai quando a pessoa não está
+	// de fato no grupo.
+	got = donoLine(ctx, "5599999999999", &mentions)
+	if got == "" || strings.Contains(got, "@") {
+		t.Fatalf("dono fora do grupo não deveria nem mencionar: %q", got)
 	}
 }

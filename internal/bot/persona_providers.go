@@ -100,11 +100,11 @@ func validExternalURLWithResolver(raw string, lookup func(host string) ([]net.IP
 	return u, nil
 }
 
-// buildHMSMessages assembles the OpenAI-compatible message list. With an image,
+// buildOpenAIMessages assembles the OpenAI-compatible message list. With an image,
 // the last user turn becomes typed content parts (text + image_url data URI) so
 // a multimodal provider can actually see the picture instead of answering as
 // if the attachment never existed.
-func buildHMSMessages(systemPrompt string, hist []struct{ Role, Text string }, userMsg string, imgData []byte, imgMime string) []map[string]any {
+func buildOpenAIMessages(systemPrompt string, hist []struct{ Role, Text string }, userMsg string, imgData []byte, imgMime string) []map[string]any {
 	messages := make([]map[string]any, 0, len(hist)+2)
 	messages = append(messages, map[string]any{"role": "system", "content": systemPrompt})
 	for _, h := range hist {
@@ -126,27 +126,6 @@ func buildHMSMessages(systemPrompt string, hist []struct{ Role, Text string }, u
 		return messages
 	}
 	return append(messages, map[string]any{"role": "user", "content": userMsg})
-}
-
-// callHMSChat sends an OpenAI-compatible chat request to the fallback
-// provider. The system prompt and recent history are passed as messages so
-// the persona, tone lock and anti-echo rules stay in force.
-func (c *Client) callHMSChat(systemPrompt string, hist []struct{ Role, Text string }, userMsg string) (string, error) {
-	return c.callHMSChatWithImage(systemPrompt, hist, userMsg, nil, "")
-}
-
-// callHMSChatWithImage is callHMSChat plus optional image input. OpenAI-style
-// providers expect multimodal content as an array of typed parts, with the
-// image embedded as a data URI.
-func (c *Client) callHMSChatWithImage(systemPrompt string, hist []struct{ Role, Text string }, userMsg string, imgData []byte, imgMime string) (string, error) {
-	if c.cfg == nil || c.cfg.HMSAPIKey == "" {
-		return "", fmt.Errorf("HMS key not configured")
-	}
-	model := c.cfg.HMSModel
-	if model == "" {
-		model = "deepseek-v4.1-flash-free"
-	}
-	return c.openAIChatWithImage("HMS", c.cfg.HMSBaseURL, c.cfg.HMSAPIKey, model, systemPrompt, hist, userMsg, imgData, imgMime)
 }
 
 // callTokenHarborChatWithImage tries the TokenHarbor provider, walking its
@@ -198,7 +177,7 @@ func (c *Client) openAIChatWithImage(provider, baseURL, apiKey, model, systemPro
 		return "", err
 	}
 	endpoint := strings.TrimRight(base.String(), "/") + "/chat/completions"
-	messages := buildHMSMessages(systemPrompt, hist, userMsg, imgData, imgMime)
+	messages := buildOpenAIMessages(systemPrompt, hist, userMsg, imgData, imgMime)
 	body, err := json.Marshal(map[string]any{
 		"model":    model,
 		"messages": messages,

@@ -1,6 +1,6 @@
 # 🌙 Lunar Bot
 
-Bot de WhatsApp em **Go** (whatsmeow) com economia (LunarCoins), níveis/XP, jogos em grupo, IA (Gemini/HMS), downloads de mídia, proteções de grupo e integração com o site da guild (LATAM Supabase).
+Bot de WhatsApp em **Go** (whatsmeow) com economia (LunarCoins), níveis/XP, jogos em grupo, IA (Gemini/Groq/TokenHarbor), downloads de mídia, proteções de grupo e integração com o site da guild (LATAM Supabase).
 
 ## Requisitos
 
@@ -43,7 +43,6 @@ Edite `config/config.json` (exemplo em `config/config.example.json`) **ou** expo
 | `LATAM_SUPABASE_URL`, `LATAM_SUPABASE_KEY` | Sync LATAM (warns) |
 | `API_GEMINI` / `GEMINI_API_KEY` | IA Gemini |
 | `GROQ_API_KEY` | (Opcional) habilita Groq como fallback da IA conversacional e para gerar palavras no jogo da forca |
-| `HMS_API_KEY`, `HMS_BASE_URL`, `HMS_MODEL` | Provedor HMS |
 | `TAVILY_API_KEY`, `SERPER_API_KEY`, `RAPIDAPI_KEY` | Busca na web |
 | `ELEVENLABS_API_KEY`, `ELEVENLABS_VOICE_ID` | Voz/TTS |
 | `TOKENHARBOR_API_KEY`, `TOKENHARBOR_BASE_URL`, `TOKENHARBOR_MODELS` | Provedor TokenHarbor |

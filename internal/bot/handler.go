@@ -705,9 +705,11 @@ func (c *Client) handleMessage(evt *events.Message) {
 							return
 						}
 					}
-					if cmd := c.registry.Get("forca"); cmd != nil {
-						c.executeCommand(env, cmd, "forca", []string{trimmed}, trimmed, body)
-						return
+					if commands.HasActiveForca(chat.String()) {
+						if cmd := c.registry.Get("forca"); cmd != nil {
+							c.executeCommand(env, cmd, "forca", []string{trimmed}, trimmed, body)
+							return
+						}
 					}
 				}
 			}

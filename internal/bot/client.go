@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"sync"
 	"time"
 
@@ -146,8 +147,9 @@ func NewClient(cfg *config.Config, database *db.DB, reg *commands.Registry, useC
 		enqAt:      make(map[string]time.Time),
 		restartFn:  restartFn,
 	}
-	logger.Green("[Lunar Search] keys: gemini=%t tavily=%t serper=%t hms=%t",
-		cfg.GeminiAPIKey != "", cfg.TavilyAPIKey != "", cfg.SerperAPIKey != "", cfg.HMSAPIKey != "")
+	logger.Green("[Lunar Search] keys: gemini=%t tavily=%t serper=%t groq=%t tokenharbor=%t",
+		cfg.GeminiAPIKey != "", cfg.TavilyAPIKey != "", cfg.SerperAPIKey != "",
+		strings.TrimSpace(os.Getenv("GROQ_API_KEY")) != "", cfg.TokenHarborAPIKey != "")
 	c.initQueue()
 
 	// Junta duplicados de identidade legados sem atrasar o handler.

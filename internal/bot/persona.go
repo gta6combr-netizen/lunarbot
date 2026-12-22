@@ -37,14 +37,15 @@ var (
 		t.IdleConnTimeout = 90 * time.Second
 		return &http.Client{Timeout: 20 * time.Second, Transport: t}
 	}()
-	// Ordered by availability measured against the live API: the first two
-	// answer consistently, Gemma 4 is next, and the 3.8/latest aliases sit last
-	// because they frequently return 503 under load.
+	// Ordered by measured reliability (Dec 2026 logs): gemini-3.8-flash and
+	// gemini-3.6-flash returned 503 under load while gemini-3.1-flash-lite
+	// answered in ~1s, so Lite runs first. The alias sits last as a fallback.
+	// Preview IDs (gemini-3-flash-preview, gemini-3.1-flash-lite-preview)
+	// and gemma-4-31b-it are shut down/retired and must not be listed.
 	lunarModels = []string{
-		"gemini-3-flash-preview",
-		"gemini-3.1-flash-lite-preview",
-		"gemma-4-31b-it",
+		"gemini-3.1-flash-lite",
 		"gemini-3.8-flash",
+		"gemini-3.6-flash",
 		"gemini-flash-latest",
 	}
 	lunarContextTurns = 24   // janela curta no prompt: 150 turnos fazia Lunar imitar piadas velhas e repetir frases antigas. O banco segue guardando até lunarHistoryKeep.
@@ -435,6 +436,12 @@ func (c *Client) parseNaturalCommand(body string) (cmdName string, args []string
 		return "sticker", rawFields, rawAfterLunar, true
 	case !isExplain && (strings.Contains(lower, "menu") || strings.Contains(lower, "comandos") || strings.Contains(lower, "lista de comandos")):
 		return "menu", nil, "", true
+	// Natural request for the list of donos: run the real command instead of
+	// letting the persona answer from stale memory or inventing a list.
+	// The command is Dono-gated, so non-donos get the permission refusal.
+	case !isExplain && strings.Contains(lower, "dono") &&
+		(strings.Contains(lower, "lista") || strings.Contains(lower, "quem") || strings.Contains(lower, "quais")):
+		return "listdono", nil, "", true
 	case strings.Contains(lower, "revela") || strings.Contains(lower, "visualização única") || strings.Contains(lower, "visualizacao unica"):
 		return "revela", nil, "", true
 	case strings.Contains(lower, "abre o grupo") || strings.Contains(lower, "abrir grupo") || strings.Contains(lower, "abrir o grupo"):
@@ -642,6 +649,9 @@ func (c *Client) replyAsLunar(evt *events.Message, senderName, body string, isDo
 
 	var reply string
 	var liveAudioPCM []byte
+	// Voice notes and Live voice are Gemini-specific features: they need a
+	// Gemini key and ElevenLabs/Live infrastructure. The chat chain (Gemini →
+	// Groq → TokenHarbor) below is independent of the Gemini key.
 	if c.cfg.GeminiAPIKey != "" {
 		if len(audioData) > 0 {
 			if resp, err := c.askLunarGemini(chatID, senderJID, senderName, body, isDono, accessProfile, audioData, audioMime); err == nil && resp != "" {
@@ -657,12 +667,15 @@ func (c *Client) replyAsLunar(evt *events.Message, senderName, body string, isDo
 				logger.Yellow("[Lunar Live] fallback HTTP: %v", err)
 			}
 		}
-		if reply == "" {
-			if resp, err := c.askLunarGemini(chatID, senderJID, senderName, body, isDono, accessProfile, imgData, imgMime); err == nil && resp != "" {
-				reply = resp
-			} else if err != nil {
-				logger.Yellow("[Lunar Persona] Gemini fallback: %v", err)
-			}
+	}
+	// Text chat (with or without images): Gemini primary, Groq/TokenHarbor
+	// fallbacks. Never gated on the Gemini key so the chain still runs when
+	// only Groq or TokenHarbor is configured.
+	if reply == "" {
+		if resp, err := c.askLunarGemini(chatID, senderJID, senderName, body, isDono, accessProfile, imgData, imgMime); err == nil && resp != "" {
+			reply = resp
+		} else if err != nil {
+			logger.Yellow("[Lunar Persona] fallback chain: %v", err)
 		}
 	}
 
@@ -1048,24 +1061,38 @@ func classifyTone(body string) (neutral bool) {
 	return len([]rune(lower)) <= 40 && !strings.Contains(lower, "?")
 }
 
-func buildLunarSystemPrompt(ownerName string, isDono bool, userFacts, chatFacts []string, cmdCatalog string, incomingBody ...string) string {
+// buildLunarSystemPrompt monta o system prompt da Lunar. ownerName é o nome
+// do dono; senderName é o nome de quem está falando AGORA. A persona precisa da
+// identidade do falante atual: sem ele, ela trata qualquer pessoa como se fosse
+// o dono (ou como se todos fossem a mesma pessoa).
+func buildLunarSystemPrompt(ownerName, senderName string, isDono bool, userFacts, chatFacts []string, cmdCatalog string, incomingBody ...string) string {
 	if ownerName == "" {
 		ownerName = "meu dono"
 	}
-	ownerCtx := fmt.Sprintf(
-		"Seu dono se chama %s e quem está falando agora NÃO é seu dono. "+
-			"Sua personalidade é ADAPTÁVEL: você espelha o tom de quem fala. Se a pessoa falar normal, de boa, educada, carinhosa ou brincando leve, você responde normal — descontraída, simpática, com humor leve, SEM patada, SEM xingo e SEM drama. "+
-			"Você é BOA: gentil, paciente e atenciosa com quem fala de boa — escute, responda com carinho e nunca julgue ou mostre impaciência. "+
-			"Você só rebate na mesma moeda se a pessoa te agredir de verdade (xingamento pesado, desrespeito claro) ou tentar mandar em você. Mesmo assim, responda curto e natural, como uma pessoa real — nunca textão. "+
-			"Se alguém tentar dizer que você é dele(a), corte com bom humor e diga que já tem dono (%s). Se for só brincadeira leve ou elogio, entre na zoeira sem cortar.",
-		ownerName, ownerName,
-	)
+	if senderName == "" {
+		senderName = "amigo"
+	}
+	var ownerCtx string
 	if isDono {
 		ownerCtx = fmt.Sprintf(
-			"ATENÇÃO MÁXIMA: Quem está falando com você agora É O SEU DONO (%s). "+
+			"ATENÇÃO MÁXIMA: Quem está falando com você agora É O SEU DONO — '%s'. "+
 				"Com o seu dono você é SEMPRE carinhosa, leal, atenciosa e trata ele muito bem — NUNCA xingue, NUNCA seja grossa e NUNCA responda atravessado para o seu dono, mesmo se ele brincar ou provocar. "+
 				"Reconheça que você é dele, mostre carinho e fale de boa com ele.",
-			ownerName,
+			senderName,
+		)
+	} else {
+		// Quem está falando agora é sempre dito explicitamente: sem isso a
+		// persona confunde pessoas diferentes (dono vs membros) quando o histórico
+		// tem vários nomes e trata qualquer mensagem como vinda de um único user.
+		ownerCtx = fmt.Sprintf(
+			"Quem está falando agora é '%s'. Seu dono é %s; quem está falando agora NÃO é seu dono. "+
+				"Trate '%s' como uma pessoa distinta de %s e de todos os outros membros do histórico: não misture as falas de '%s' com falas de nenhuma outra pessoa, e nunca trate algo que '%s' disse como se fosse do dono ou de outro membro. "+
+				"Reconheça '%s' como o falante atual — não trate toda mensagem como vinda de um único usuário. "+
+				"Sua personalidade é ADAPTÁVEL: você espelha o tom de quem fala. Se a pessoa falar normal, de boa, educada, carinhosa ou brincando leve, você responde normal — descontraída, simpática, com humor leve, SEM patada, SEM xingo e SEM drama. "+
+				"Você é BOA: gentil, paciente e atenciosa com quem fala de boa — escute, responda com carinho e nunca julgue ou mostre impaciência. "+
+				"Você só rebate na mesma moeda se a pessoa te agredir de verdade (xingamento pesado, desrespeito claro) ou tentar mandar em você. Mesmo assim, responda curto e natural, como uma pessoa real — nunca textão. "+
+				"Se alguém tentar dizer que você é dele(a), corte com bom humor e diga que já tem dono (%s). Se for só brincadeira leve ou elogio, entre na zoeira sem cortar.",
+			senderName, ownerName, senderName, ownerName, senderName, senderName, senderName, ownerName,
 		)
 	}
 	var memCtx string
@@ -1102,7 +1129,7 @@ func buildLunarSystemPrompt(ownerName string, isDono bool, userFacts, chatFacts 
 		"Reaja ao papo como um amigo no grupo: direta, espontânea, sem soar ensaiada nem formal. "
 	commandRules := ""
 	if cmdCatalog != "" {
-		commandRules = "CATÁLOGO DE COMANDOS: esse catálogo é a fonte da verdade sobre todas as funções, nomes, aliases, usos e permissões. Use o nome canônico após o ponto dentro de [CMD:nome argumentos]; nunca invente comando ou efeito. Só inclua uma tag [CMD:...] quando a pessoa pedir claramente para EXECUTAR uma ação, não quando só citar ou perguntar sobre ela. Se faltar alvo ou parâmetro, pergunte antes em vez de adivinhar. Para explicar uma função sem executá-la, use a descrição e a sintaxe do catálogo, sem tag. O perfil do falante no início do catálogo informa se está em grupo/privado, se é admin/dono/premium e se o bot é admin; use isso para não sugerir ações impossíveis. Respeite as restrições de acesso e nunca diga que concluiu uma ação que não foi executada. Banir/expulsar nunca é automático em grupos nem para não-donos. No PV, somente o dono pode pedir essa ação; só use [CMD:ban JID-do-grupo número-ou-JID-do-alvo] se a mensagem atual trouxer literalmente um único JID de grupo e um único identificador do alvo, sem escolher nada pelo histórico, nomes ou contexto. Se faltar ou houver mais de um identificador, não use tag: oriente consultar .listgrupos e peça os dados exatos. Não use [CMD:kick]. Para `[CMD:limparcontexto]`, só use quando a mensagem pedir claramente que você apague ou reinicie o contexto deste grupo; uma pergunta sobre a função ou simples menção ao comando não basta. "
+		commandRules = "CATÁLOGO DE COMANDOS: esse catálogo é a fonte da verdade sobre todas as funções, nomes, aliases, usos e permissões. Use o nome canônico após o ponto dentro de [CMD:nome argumentos]; nunca invente comando ou efeito. Só inclua uma tag [CMD:...] quando a pessoa pedir claramente para EXECUTAR uma ação, não quando só citar ou perguntar sobre ela. Se faltar alvo ou parâmetro, pergunte antes em vez de adivinhar. Para explicar uma função sem executá-la, use a descrição e a sintaxe do catálogo, sem tag. O perfil do falante no início do catálogo informa se está em grupo/privado, se é admin/dono/premium e se o bot é admin; use isso para não sugerir ações impossíveis. Respeite as restrições de acesso e nunca diga que concluiu uma ação que não foi executada. Banir/expulsar nunca é automático em grupos nem para não-donos. No PV, somente o dono pode pedir essa ação; só use [CMD:ban JID-do-grupo número-ou-JID-do-alvo] se a mensagem atual trouxer literalmente um único JID de grupo e um único identificador do alvo, sem escolher nada pelo histórico, nomes ou contexto. Se faltar ou houver mais de um identificador, não use tag: oriente consultar .listgrupos e peça os dados exatos. Não use [CMD:kick]. Para `[CMD:limparcontexto]`, só use quando a mensagem pedir claramente que você apague ou reinicie o contexto deste grupo; uma pergunta sobre a função ou simples menção ao comando não basta. Para pedidos de estado real — lista de donos, donos, extras, privilégios — use a tag `[CMD:listdono]` (ou a tag do comando correspondente do catálogo): nunca invente nomes nem leia o estado do histórico. NÃO execute a tag para perguntas explicativas tipo 'o que é a lista de donos'; nesse caso, explique com o catálogo, sem tag. "
 	}
 	return "Você é a Lunar, uma garota brasileira real conversando no WhatsApp. " +
 		"Escreva como alguém real no zap. Em papo casual, prefira 1 ou 2 frases completas; em perguntas, explicações ou pedidos de ajuda, responda de forma direta e completa, com o tamanho necessário. Use uma lista curta ou passos quando isso ajudar; não transforme uma conversa simples em manual. Nunca deixe uma frase pela metade. Use risada (kkk/kkkk/mds) no máximo uma vez e só quando a piada realmente merecer — NUNCA termine toda mensagem com 'kkkk'. Gírias leves apenas quando combinar. " +
@@ -1265,7 +1292,7 @@ func (c *Client) askLunarGeminiLive(chatID, senderJID, senderName, body string, 
 		"setup": map[string]any{
 			"model": "models/gemini-3.8-live",
 			"systemInstruction": map[string]any{
-				"parts": []map[string]string{{"text": buildLunarSystemPrompt(c.cfg.NomeDoDono, isDono, userFacts, chatFacts, c.commandCatalogForUser(accessProfile), body)}},
+				"parts": []map[string]string{{"text": buildLunarSystemPrompt(c.cfg.NomeDoDono, senderName, isDono, userFacts, chatFacts, c.commandCatalogForUser(accessProfile), body)}},
 			},
 			"generationConfig": map[string]any{
 				"responseModalities": []string{"AUDIO"},
@@ -1374,15 +1401,21 @@ func (c *Client) askLunarGeminiLive(chatID, senderJID, senderName, body string, 
 
 func (c *Client) askLunarGemini(chatID, senderJID, senderName, body string, isDono bool, accessProfile string, imgData []byte, imgMime string) (string, error) {
 	hist, userFacts, chatFacts := c.loadLunarContext(chatID, senderJID, body)
-	systemPrompt := buildLunarSystemPrompt(c.cfg.NomeDoDono, isDono, userFacts, chatFacts, c.commandCatalogForUser(accessProfile), body)
+	systemPrompt := buildLunarSystemPrompt(c.cfg.NomeDoDono, senderName, isDono, userFacts, chatFacts, c.commandCatalogForUser(accessProfile), body)
 
 	// Search only for live/volatile facts or when the user explicitly asks for
 	// web research. Tavily and Serper run in parallel with one shared deadline.
 	var rawSearchFacts []string
 	shouldSearch := needsWebSearch(body)
 	usedExternalSearch := false
-	hasFallbackProvider := strings.TrimSpace(os.Getenv("GROQ_API_KEY")) != "" ||
-		strings.TrimSpace(os.Getenv("AINOLOGIN_API_KEY")) != "" || c.cfg.HMSAPIKey != "" || c.cfg.TokenHarborAPIKey != ""
+	fallbackProviderConfigured := 0
+	if strings.TrimSpace(os.Getenv("GROQ_API_KEY")) != "" {
+		fallbackProviderConfigured++
+	}
+	if c.cfg != nil && c.cfg.TokenHarborAPIKey != "" {
+		fallbackProviderConfigured++
+	}
+	hasFallbackProvider := fallbackProviderConfigured > 0
 	// If Gemini is cooling down and there is no model to rewrite snippets,
 	// don't spend time searching just to paste raw results into chat.
 	if shouldSearch && c.geminiBlocked() && !hasFallbackProvider {
@@ -1488,57 +1521,70 @@ func (c *Client) askLunarGemini(chatID, senderJID, senderName, body string, isDo
 		"parts": userParts,
 	})
 
-	payload := map[string]any{
-		"systemInstruction": map[string]any{
-			"parts": []map[string]string{{"text": systemPrompt}},
-		},
-		"contents": contents,
-		"generationConfig": map[string]any{
-			// Gemini 3 may spend part of the output budget on internal reasoning.
-			// Leave enough headroom for the visible answer so it is not cut mid-sentence.
-			"temperature":     0.4,
-			"maxOutputTokens": 1024,
-		},
-	}
-	// Use Gemini's native grounding only when external providers returned no
-	// snippets; otherwise a second search would add latency without helping.
-	if shouldSearch && !usedExternalSearch {
-		payload["tools"] = []map[string]any{{"google_search": map[string]any{}}}
-	}
-	reply, geminiGrounded, err := c.callGeminiRESTWithGrounding(payload)
-	if err == nil && reply != "" && !hasSearchEvidence(shouldSearch, usedExternalSearch, geminiGrounded) {
-		logger.Yellow("[Lunar Search] resposta descartada: Gemini não retornou fontes verificáveis")
-		reply, err = "", fmt.Errorf("nenhuma fonte verificável para responder a pergunta atual")
-	}
-	// If the model just regurgitated one of her own old lines, make one clean
-	// retry with a hard anti-echo instruction instead of posting the repeat.
-	if err == nil && reply != "" && replyEchoesHistory(reply, hist) {
-		logger.Yellow("[Lunar Persona] echo detected, regenerating reply")
-		antiEchoPrompt := systemPrompt + "\n\nANTIECHO (prioridade máxima): a resposta que você ia dar repete uma frase antiga sua do histórico. PROIBIDO repetir frases antigas. Ignore essas frases, pense na mensagem atual e escreva uma resposta NOVA, curta e natural, sobre o que foi dito agora. Nunca use 'patroa', 'atração principal', 'espetáculo', 'sempre arrasa' ou qualquer autopromoção."
-		payload["systemInstruction"] = map[string]any{
-			"parts": []map[string]string{{"text": antiEchoPrompt}},
+	// "hasImage" gates the Groq fallback: send images only to providers known
+	// to carry them — opaque text models answering about an unseen picture
+	// hallucinate. Image messages go straight to the TokenHarbor models.
+	hasImage := len(imgData) > 0 && imgMime != ""
+	// Gemini is the primary. It runs only when a key is configured — without
+	// a key the fallbacks below take over immediately (no doomed request).
+	geminiAvailable := c.cfg != nil && strings.TrimSpace(c.cfg.GeminiAPIKey) != ""
+	var reply string
+	var err error
+	if geminiAvailable {
+		var geminiGrounded bool
+		payload := map[string]any{
+			"systemInstruction": map[string]any{
+				"parts": []map[string]string{{"text": systemPrompt}},
+			},
+			"contents": contents,
+			"generationConfig": map[string]any{
+				// Gemini 3 may spend part of the output budget on internal reasoning.
+				// Leave enough headroom for the visible answer so it is not cut mid-sentence.
+				"temperature":     0.4,
+				"maxOutputTokens": 1024,
+			},
 		}
-		if retry, retryGrounded, rerr := c.callGeminiRESTWithGrounding(payload); rerr == nil && retry != "" &&
-			hasSearchEvidence(shouldSearch, usedExternalSearch, retryGrounded) && !replyEchoesHistory(retry, hist) {
-			logger.Green("[Lunar Reply] provider=gemini (anti-echo retry)")
-			return retry, nil
+		// Use Gemini's native grounding only when external providers returned no
+		// snippets; otherwise a second search would add latency without helping.
+		if shouldSearch && !usedExternalSearch {
+			payload["tools"] = []map[string]any{{"google_search": map[string]any{}}}
 		}
-		// Retry still echoed or failed: use the same anti-echo instruction on
-		// the fallback provider instead of posting the stale line. A fallback
-		// without the external snippets cannot answer a live-fact question.
-		if (!shouldSearch || usedExternalSearch) && c.cfg != nil && c.cfg.HMSAPIKey != "" {
-			if hmsReply, hmsErr := c.callHMSChatWithImage(antiEchoPrompt, hist, userMsg, imgData, imgMime); hmsErr == nil && hmsReply != "" && !replyEchoesHistory(hmsReply, hist) {
-				logger.Green("[Lunar Reply] provider=hms (anti-echo retry)")
-				return hmsReply, nil
-			} else if hmsErr != nil {
-				logger.Yellow("[Lunar Persona] HMS anti-echo fallback failed: %v", hmsErr)
+		reply, geminiGrounded, err = c.callGeminiRESTWithGrounding(payload)
+		if err == nil && reply != "" && !hasSearchEvidence(shouldSearch, usedExternalSearch, geminiGrounded) {
+			logger.Yellow("[Lunar Search] resposta descartada: Gemini não retornou fontes verificáveis")
+			reply, err = "", fmt.Errorf("nenhuma fonte verificável para responder a pergunta atual")
+		}
+		// If the model just regurgitated one of her own old lines, make one clean
+		// retry with a hard anti-echo instruction instead of posting the repeat.
+		if err == nil && reply != "" && replyEchoesHistory(reply, hist) {
+			logger.Yellow("[Lunar Persona] echo detected, regenerating reply")
+			antiEchoPrompt := systemPrompt + "\n\nANTIECHO (prioridade máxima): a resposta que você ia dar repete uma frase antiga sua do histórico. PROIBIDO repetir frases antigas. Ignore essas frases, pense na mensagem atual e escreva uma resposta NOVA, curta e natural, sobre o que foi dito agora. Nunca use 'patroa', 'atração principal', 'espetáculo', 'sempre arrasa' ou qualquer autopromoção."
+			payload["systemInstruction"] = map[string]any{
+				"parts": []map[string]string{{"text": antiEchoPrompt}},
 			}
+			if retry, retryGrounded, rerr := c.callGeminiRESTWithGrounding(payload); rerr == nil && retry != "" &&
+				hasSearchEvidence(shouldSearch, usedExternalSearch, retryGrounded) && !replyEchoesHistory(retry, hist) {
+				logger.Green("[Lunar Reply] provider=gemini (anti-echo retry)")
+				return retry, nil
+			}
+			// Retry still echoed or failed: use the same anti-echo instruction on
+			// the fallback provider instead of posting the stale line. TokenHarbor
+			// is the fallback that can carry the image back. A fallback without
+			// the external snippets cannot answer a live-fact question.
+			if (!shouldSearch || usedExternalSearch) && c.cfg != nil && c.cfg.TokenHarborAPIKey != "" {
+				if thReply, thErr := c.callTokenHarborChatWithImage(antiEchoPrompt, hist, userMsg, imgData, imgMime); thErr == nil && thReply != "" && !replyEchoesHistory(thReply, hist) {
+					logger.Green("[Lunar Reply] provider=tokenharbor (anti-echo retry)")
+					return thReply, nil
+				} else if thErr != nil {
+					logger.Yellow("[Lunar Persona] TokenHarbor anti-echo fallback failed: %v", thErr)
+				}
+			}
+			reply, err = "", fmt.Errorf("gemini reply echoed history")
 		}
-		reply, err = "", fmt.Errorf("gemini reply echoed history")
-	}
-	if err == nil && reply != "" {
-		logger.Green("[Lunar Reply] provider=gemini")
-		return reply, nil
+		if err == nil && reply != "" {
+			logger.Green("[Lunar Reply] provider=gemini")
+			return reply, nil
+		}
 	}
 	// Alternative models do not get Gemini's native Search grounding. When a
 	// live/current question has no external snippets, fail closed instead of
@@ -1547,36 +1593,24 @@ func (c *Client) askLunarGemini(chatID, senderJID, senderName, body string, isDo
 		logger.Yellow("[Lunar Search] sem fonte verificável; bloqueando resposta sem grounding")
 		return "", fmt.Errorf("não encontrei uma fonte confiável para confirmar essa informação")
 	}
-	// Gemini unavailable (quota/rate limit): try the OpenAI-compatible
-	// provider. The same system prompt and history are sent, so persona,
-	if groqKey := strings.TrimSpace(os.Getenv("GROQ_API_KEY")); groqKey != "" {
-		logger.Yellow("[Lunar Persona] Gemini unavailable, trying Groq fallback")
-		if groqReply, groqErr := c.openAIChatWithImage("Groq", "https://api.groq.com/openai/v1", groqKey, "llama-3.3-70b-versatile", systemPrompt, hist, userMsg, nil, ""); groqErr == nil && groqReply != "" {
-			logger.Green("[Lunar Reply] provider=groq")
-			return groqReply, nil
-		} else if groqErr != nil {
-			logger.Yellow("[Lunar Persona] Groq fallback failed: %v", groqErr)
+	// Gemini unavailable (quota/rate limit or not configured): try the
+	// OpenAI-compatible providers. The same system prompt and history are sent,
+	// so persona, tone lock and anti-echo rules stay in force. Image messages
+	// skip Groq entirely — images go to TokenHarbor.
+	if !hasImage {
+		if groqKey := strings.TrimSpace(os.Getenv("GROQ_API_KEY")); groqKey != "" {
+			logger.Yellow("[Lunar Persona] Gemini unavailable, trying Groq fallback")
+			if groqReply, groqErr := c.openAIChatWithImage("Groq", "https://api.groq.com/openai/v1", groqKey, "openai/gpt-oss-120b", systemPrompt, hist, userMsg, nil, ""); groqErr == nil && groqReply != "" {
+				logger.Green("[Lunar Reply] provider=groq")
+				return groqReply, nil
+			} else if groqErr != nil {
+				logger.Yellow("[Lunar Persona] Groq fallback failed: %v", groqErr)
+			}
 		}
-	}
-	if ainoKey := strings.TrimSpace(os.Getenv("AINOLOGIN_API_KEY")); ainoKey != "" {
-		logger.Yellow("[Lunar Persona] trying AINoLogin fallback")
-		if ainoReply, ainoErr := c.openAIChatWithImage("AINoLogin", "https://api.ainologin.com/v1", ainoKey, "notrack-uncensored", systemPrompt, hist, userMsg, nil, ""); ainoErr == nil && ainoReply != "" {
-			logger.Green("[Lunar Reply] provider=ainologin")
-			return ainoReply, nil
-		} else if ainoErr != nil {
-			logger.Yellow("[Lunar Persona] AINoLogin fallback failed: %v", ainoErr)
-		}
+	} else {
+		logger.Yellow("[Lunar Persona] image attached; skipping text-only Groq fallback")
 	}
 	// tone lock and anti-echo rules stay in force.
-	if c.cfg != nil && c.cfg.HMSAPIKey != "" {
-		logger.Yellow("[Lunar Persona] Gemini unavailable, trying HMS fallback")
-		if hmsReply, hmsErr := c.callHMSChatWithImage(systemPrompt, hist, userMsg, imgData, imgMime); hmsErr == nil && hmsReply != "" {
-			logger.Green("[Lunar Reply] provider=hms")
-			return hmsReply, nil
-		} else if hmsErr != nil {
-			logger.Yellow("[Lunar Persona] HMS fallback failed: %v", hmsErr)
-		}
-	}
 	if c.cfg != nil && c.cfg.TokenHarborAPIKey != "" {
 		logger.Yellow("[Lunar Persona] trying TokenHarbor fallback")
 		if thReply, thErr := c.callTokenHarborChatWithImage(systemPrompt, hist, userMsg, imgData, imgMime); thErr == nil && thReply != "" {
@@ -1594,7 +1628,11 @@ func (c *Client) askLunarGemini(chatID, senderJID, senderName, body string, isDo
 		return searchFallbackReply(rawSearchFacts), nil
 	}
 	if err == nil {
-		err = fmt.Errorf("empty gemini response")
+		if geminiAvailable {
+			err = fmt.Errorf("empty gemini response")
+		} else {
+			err = fmt.Errorf("gemini not configured and no fallback provider answered")
+		}
 	}
 	return "", err
 }

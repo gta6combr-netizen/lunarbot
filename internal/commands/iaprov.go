@@ -117,8 +117,8 @@ func registerIAProviders(r *Registry) {
 			var sb strings.Builder
 			sb.WriteString("🤖 *Provedores de IA*\n\n")
 			sb.WriteString(lines(ctx.Config.GeminiAPIKey != "", "Gemini (chat + imagem)"))
-			sb.WriteString(lines(ctx.Config.HMSAPIKey != "", "HMS (fallback de chat)"))
-			sb.WriteString(lines(ctx.Config.TokenHarborAPIKey != "", "TokenHarbor (chat)"))
+			sb.WriteString(lines(os.Getenv("GROQ_API_KEY") != "", "Groq (fallback de chat, texto)"))
+			sb.WriteString(lines(ctx.Config.TokenHarborAPIKey != "", "TokenHarbor (fallback de chat)"))
 			if ctx.Config.TokenHarborAPIKey != "" {
 				models := ctx.Config.TokenHarborModels
 				if len(models) == 0 {
