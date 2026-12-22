@@ -711,6 +711,14 @@ func HasVelhaTurn(chatID, senderJID string) bool {
 	return g != nil && g.Turn == senderJID
 }
 
+// HasActiveForca returns true if there is an active forca game in the given chat.
+func HasActiveForca(chatID string) bool {
+	gameMu.Lock()
+	defer gameMu.Unlock()
+	_, ok := forcaState[chatID]
+	return ok
+}
+
 func pickVelhaBotMove(b [9]string) int {
 	// 1. Win if possible
 	for i := 0; i < 9; i++ {
