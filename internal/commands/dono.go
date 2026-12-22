@@ -51,7 +51,21 @@ func registerDono(r *Registry) {
 		Description: "Lista donos extras",
 		Execute: func(ctx *Context) error {
 			list := ctx.DB.ListDonos()
-			return ctx.Reply(fmt.Sprintf("👑 *Dono principal:* %s\n*Extras:*\n%s", ctx.Config.NumeroDoDono, strings.Join(list, "\n")))
+			var sb strings.Builder
+			principal := displayNameForJID(ctx, donoPrincipalJID(ctx.Config.NumeroDoDono))
+			if principal == "" {
+				principal = "desconhecido"
+			}
+			sb.WriteString(fmt.Sprintf("👑 *Dono principal:* %s\n", principal))
+			if len(list) == 0 {
+				sb.WriteString("*Extras:* nenhum")
+				return ctx.Reply(sb.String())
+			}
+			sb.WriteString("*Extras:*\n")
+			for _, entry := range list {
+				sb.WriteString("• " + displayNameForJIDString(ctx, entry) + "\n")
+			}
+			return ctx.Reply(strings.TrimRight(sb.String(), "\n"))
 		},
 	})
 
@@ -509,6 +523,57 @@ func preferredJID(ctx *Context, candidates ...types.JID) types.JID {
 		}
 	}
 	return types.EmptyJID
+}
+
+// displayNameForJIDString parses a raw stored JID/number and renders it.
+func displayNameForJIDString(ctx *Context, raw string) string {
+	if raw == "" {
+		return ""
+	}
+	j, err := types.ParseJID(strings.TrimSpace(raw))
+	if err != nil || j.IsEmpty() {
+		digits := cleanDigits(raw)
+		if digits != "" {
+			j = types.NewJID(digits, types.DefaultUserServer)
+		} else {
+			return raw
+		}
+	}
+	return displayNameForJID(ctx, j)
+}
+
+// displayNameForJID turns a dono JID into a legible contact label. Raw JIDs
+// ("55948...@s.whatsapp.net") and bare numbers look like emails to the chat,
+// so the contact's push name / full name is shown whenever it is known.
+func displayNameForJID(ctx *Context, j types.JID) string {
+	if j.IsEmpty() {
+		return ""
+	}
+	resolved := j.ToNonAD()
+	if resolved.Server != types.DefaultUserServer && ctx != nil && ctx.Bot != nil {
+		if pn := ctx.Bot.ResolvePN(resolved); !pn.IsEmpty() && pn.Server != types.HiddenUserServer {
+			resolved = pn.ToNonAD()
+		}
+	}
+	for _, name := range contactNames(ctx, resolved) {
+		if name = strings.TrimSpace(name); name != "" {
+			return name
+		}
+	}
+	if resolved.Server == types.DefaultUserServer && resolved.User != "" {
+		return "+" + resolved.User
+	}
+	return resolved.String()
+}
+
+// donoPrincipalJID parses the principal owner's number from config into a JID
+// suitable for display resolution (handles "5522998..." and "+55..." inputs).
+func donoPrincipalJID(raw string) types.JID {
+	digits := config.CleanNumber(raw)
+	if digits == "" {
+		return types.EmptyJID
+	}
+	return types.NewJID(digits, types.DefaultUserServer)
 }
 
 func contactNames(ctx *Context, j types.JID) []string {

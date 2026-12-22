@@ -62,3 +62,37 @@ func TestNormalizeName(t *testing.T) {
 		t.Fatal("nomes equivalentes não batem")
 	}
 }
+
+func TestDisplayNameForJIDString(t *testing.T) {
+	cases := []struct {
+		raw  string
+		want string
+	}{
+		{"", ""},
+		// Raw JIDs and bare numbers must never leak into the chat as email-like
+		// "@s.whatsapp.net" strings. Without a contact store they fall back to
+		// a clean "+<phone>".
+		{"559484364910@s.whatsapp.net", "+559484364910"},
+		{"559484364910", "+559484364910"},
+		{"+55 94 99999-9999", "+5594999999999"},
+		{"lucro-nao-email", "lucro-nao-email"},
+	}
+	for _, c := range cases {
+		ctx := &Context{}
+		if got := displayNameForJIDString(ctx, c.raw); got != c.want {
+			t.Errorf("displayNameForJIDString(%q) = %q, quer %q", c.raw, got, c.want)
+		}
+	}
+}
+
+func TestDisplayNameForJIDFallback(t *testing.T) {
+	ctx := &Context{}
+	if got := displayNameForJID(ctx, types.EmptyJID); got != "" {
+		t.Errorf("displayNameForJID(empty) = %q, quer vazia", got)
+	}
+	// A JID with no contact store available must fall back to the phone.
+	j := types.NewJID("55229989905049", types.DefaultUserServer)
+	if got := displayNameForJID(ctx, j); got != "+55229989905049" {
+		t.Errorf("displayNameForJID = %q, quer %q", got, "+55229989905049")
+	}
+}
