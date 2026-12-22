@@ -39,16 +39,6 @@ var (
 		t.IdleConnTimeout = 90 * time.Second
 		return &http.Client{Timeout: 20 * time.Second, Transport: t}
 	}()
-	// CrowLLM free-tier models report ~40s average latency (5s time-to-first
-	// token), so the chat path gets its own client without the tight 20s
-	// ceiling. The context around the call caps the wait.
-	crowllmHTTP = func() *http.Client {
-		t := http.DefaultTransport.(*http.Transport).Clone()
-		t.MaxIdleConns = 100
-		t.MaxIdleConnsPerHost = 32
-		t.IdleConnTimeout = 90 * time.Second
-		return &http.Client{Transport: t}
-	}()
 	lunarContextTurns = 24   // janela curta no prompt: 150 turnos fazia Lunar imitar piadas velhas e repetir frases antigas. O banco segue guardando até lunarHistoryKeep.
 	lunarHistoryKeep  = 2000 // mensagens retidas no banco por conversa; o prompt só usa 24, o resto serve para .resumir e análise
 	lunarMemoryLimit  = 2000 // fatos retidos por usuário/grupo

@@ -143,7 +143,7 @@ func outputLimitFinishReason(reason string) bool {
 // openAIChatWithImage sends an OpenAI-compatible chat request. The base URL is
 // validated to be http/https on a public host before any request is made.
 // The timeout is caller-controlled: CrowLLM free models carry ~40s average
-// latency, so the caller decides how long to wait.
+// latency while legacy OpenAI-style chats used a tighter budget.
 func (c *Client) openAIChatWithImage(provider, baseURL, apiKey, model, systemPrompt string, hist []struct{ Role, Text string }, userMsg string, imgData []byte, imgMime string, timeout time.Duration) (string, error) {
 	if apiKey == "" {
 		return "", fmt.Errorf("%s key not configured", provider)
@@ -174,7 +174,7 @@ func (c *Client) openAIChatWithImage(provider, baseURL, apiKey, model, systemPro
 	}
 	req.Header.Set("Authorization", "Bearer "+apiKey)
 	req.Header.Set("Content-Type", "application/json")
-	resp, err := crowllmHTTP.Do(req)
+	resp, err := personaHTTP.Do(req)
 	if err != nil {
 		return "", err
 	}
@@ -210,8 +210,9 @@ func (c *Client) openAIChatWithImage(provider, baseURL, apiKey, model, systemPro
 }
 
 // crowllmTimeout bounds a single chat request. The free tier reports average
-// latencies around 40s, so the wait budget must cover the slow tail.
-const crowllmTimeout = 90 * time.Second
+// latencies around 40s, so the caller must wait longer than a legacy provider
+// would tolerate without holding the queue indefinitely.
+const crowllmTimeout = 45 * time.Second
 
 // tavilySearch queries Tavily and returns compact snippets for prompt context.
 func (c *Client) tavilySearch(ctx context.Context, query string) (string, error) {
