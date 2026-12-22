@@ -37,14 +37,15 @@ var (
 		t.IdleConnTimeout = 90 * time.Second
 		return &http.Client{Timeout: 20 * time.Second, Transport: t}
 	}()
-	// Ordered by availability measured against the live API (Dec 2026).
+	// Ordered by measured reliability (Dec 2026 logs): gemini-3.8-flash and
+	// gemini-3.6-flash returned 503 under load while gemini-3.1-flash-lite
+	// answered in ~1s, so Lite runs first. The alias sits last as a fallback.
 	// Preview IDs (gemini-3-flash-preview, gemini-3.1-flash-lite-preview)
-	// and gemma-4-31b-it are shut down/retired, so only GA + latest-alias
-	// models remain. gemini-flash-latest is kept last as a hot-swapped alias.
+	// and gemma-4-31b-it are shut down/retired and must not be listed.
 	lunarModels = []string{
+		"gemini-3.1-flash-lite",
 		"gemini-3.8-flash",
 		"gemini-3.6-flash",
-		"gemini-3.1-flash-lite",
 		"gemini-flash-latest",
 	}
 	lunarContextTurns = 24   // janela curta no prompt: 150 turnos fazia Lunar imitar piadas velhas e repetir frases antigas. O banco segue guardando até lunarHistoryKeep.
@@ -1500,9 +1501,9 @@ func (c *Client) askLunarGemini(chatID, senderJID, senderName, body string, isDo
 		"parts": userParts,
 	})
 
-	// "hasImage" gates the Groq fallback: llama-3.3-70b-versatile is text-only
-	// and would answer about a picture it never saw. Images go straight to the
-	// TokenHarbor models.
+	// "hasImage" gates the Groq fallback: send images only to providers known
+	// to carry them — opaque text models answering about an unseen picture
+	// hallucinate. Image messages go straight to the TokenHarbor models.
 	hasImage := len(imgData) > 0 && imgMime != ""
 	// Gemini is the primary. It runs only when a key is configured — without
 	// a key the fallbacks below take over immediately (no doomed request).
@@ -1574,12 +1575,12 @@ func (c *Client) askLunarGemini(chatID, senderJID, senderName, body string, isDo
 	}
 	// Gemini unavailable (quota/rate limit or not configured): try the
 	// OpenAI-compatible providers. The same system prompt and history are sent,
-	// so persona, tone lock and anti-echo rules stay in force. Groq is text-only:
-	// an image-enabled message must not reach a model that cannot see it.
+	// so persona, tone lock and anti-echo rules stay in force. Image messages
+	// skip Groq entirely — images go to TokenHarbor.
 	if !hasImage {
 		if groqKey := strings.TrimSpace(os.Getenv("GROQ_API_KEY")); groqKey != "" {
 			logger.Yellow("[Lunar Persona] Gemini unavailable, trying Groq fallback")
-			if groqReply, groqErr := c.openAIChatWithImage("Groq", "https://api.groq.com/openai/v1", groqKey, "llama-3.3-70b-versatile", systemPrompt, hist, userMsg, nil, ""); groqErr == nil && groqReply != "" {
+			if groqReply, groqErr := c.openAIChatWithImage("Groq", "https://api.groq.com/openai/v1", groqKey, "openai/gpt-oss-120b", systemPrompt, hist, userMsg, nil, ""); groqErr == nil && groqReply != "" {
 				logger.Green("[Lunar Reply] provider=groq")
 				return groqReply, nil
 			} else if groqErr != nil {

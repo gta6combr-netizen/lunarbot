@@ -44,11 +44,11 @@ func fetchAIForcaWord(tema, avoid string) string {
 	}
 	prompt := fmt.Sprintf("Dê apenas 1 palavra simples (sem espaços, sem acentos, só letras A-Z, entre 4 e 12 letras) sobre o tema: %s. Não use a palavra %s. Responda SOMENTE a palavra.", tema, avoid)
 	payload, _ := json.Marshal(map[string]any{
-		"model": "llama-3.3-70b-versatile",
+		"model": "openai/gpt-oss-120b",
 		"messages": []map[string]string{
 			{"role": "user", "content": prompt},
 		},
-		"max_tokens":  16,
+		"max_tokens":  128,
 		"temperature": 0.9,
 	})
 	req, err := http.NewRequest("POST", "https://api.groq.com/openai/v1/chat/completions", bytes.NewReader(payload))

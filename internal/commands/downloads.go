@@ -119,8 +119,9 @@ const (
 	playQueueMax = 4
 	// playQueueTimeout bounds how long a queued request waits for its turn.
 	// A single download is capped by playFetchBudget, so this covers one full
-	// run plus a little slack.
-	playQueueTimeout = 75 * time.Second
+	// run plus a little slack. Was 75s while downloads took ~120s, so queued
+	// requests timed out while the active download was still running.
+	playQueueTimeout = 135 * time.Second
 )
 
 var (
