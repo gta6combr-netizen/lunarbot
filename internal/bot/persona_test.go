@@ -121,6 +121,13 @@ func TestNaturalCommands(t *testing.T) {
 		// Plain reply to Lunar must stay conversation, not fire a command.
 		{"Dono kkkk legal eu tou nem ai pra vc e pra seu dono e melhor vc ficar quietinha so sabe arrumar confusao", "", false},
 		{"dono", "", false},
+		{"me manda a lista dos donos", "listdono", true},
+		{"quem são os donos", "listdono", true},
+		{"lista de donos", "listdono", true},
+		{"quais donos existem", "listdono", true},
+		// Explanation-style mentions must not fire the command.
+		{"o que é a lista de donos", "", false},
+		{"como funciona a lista de donos", "", false},
 		// "Faz o L" is a slogan, not a sticker request, even though it contains "faz".
 		{"Faz o l", "", false},
 		// Custom call-out text must be preserved, not replaced by the generic header.
