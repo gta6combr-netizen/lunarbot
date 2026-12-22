@@ -611,7 +611,7 @@ func registerUtilidades(r *Registry) {
 				sb.WriteString(m.Role + ": " + m.Content + "\n")
 			}
 			prompt := "Resuma a conversa abaixo em português brasileiro em até 4 tópicos curtos e diretos, destacando o assunto principal e quem falou o quê:\n\n" + sb.String()
-			out, err := ctx.Bot.AskAIWithMedia(prompt, nil, "")
+			out, err := ctx.Bot.AskGeminiWithMedia(prompt, nil, "")
 			if err != nil || out == "" {
 				return ctx.Reply("❌ Não consegui resumir agora.")
 			}
@@ -637,7 +637,7 @@ func registerUtilidades(r *Registry) {
 				data = mp3
 				mime = "audio/mp3"
 			}
-			out, err := ctx.Bot.AskAIWithMedia("Identifique o nome da música e o artista/cantor que está tocando neste áudio. Responda curto: '🎵 Música: ... | Artista: ...'. Se não der para identificar, diga que não reconheceu.", data, mime)
+			out, err := ctx.Bot.AskGeminiWithMedia("Identifique o nome da música e o artista/cantor que está tocando neste áudio. Responda curto: '🎵 Música: ... | Artista: ...'. Se não der para identificar, diga que não reconheceu.", data, mime)
 			if err != nil || out == "" {
 				return ctx.Reply("❌ Não consegui identificar a música.")
 			}

@@ -116,17 +116,9 @@ func registerIAProviders(r *Registry) {
 			}
 			var sb strings.Builder
 			sb.WriteString("🤖 *Provedores de IA*\n\n")
-			sb.WriteString(lines(ctx.Config.CrowLLMAPIKey != "", "CrowLLM (chat principal)"))
-			if ctx.Config.CrowLLMAPIKey != "" {
-				model := strings.TrimSpace(ctx.Config.CrowLLMModel)
-				if model == "" {
-					model = "nemotron-3.5-super-vl:free"
-				}
-				sb.WriteString("   modelo: " + model + "\n")
-			}
-			sb.WriteString(lines(ctx.Config.GeminiAPIKey != "", "Gemini (voz/áudio + .fotoia)"))
-			sb.WriteString(lines(ctx.Config.HMSAPIKey != "", "HMS (comando manual)"))
-			sb.WriteString(lines(ctx.Config.TokenHarborAPIKey != "", "TokenHarbor (.deepseek)"))
+			sb.WriteString(lines(ctx.Config.GeminiAPIKey != "", "Gemini (chat + imagem)"))
+			sb.WriteString(lines(ctx.Config.HMSAPIKey != "", "HMS (fallback de chat)"))
+			sb.WriteString(lines(ctx.Config.TokenHarborAPIKey != "", "TokenHarbor (chat)"))
 			if ctx.Config.TokenHarborAPIKey != "" {
 				models := ctx.Config.TokenHarborModels
 				if len(models) == 0 {

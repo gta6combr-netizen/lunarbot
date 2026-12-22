@@ -31,7 +31,7 @@ type BotAPI interface {
 	RemoveGroupParticipant(chat, user types.JID) error
 	ResolvePN(jid types.JID) types.JID
 	SynthesizeVoice(text string) ([]byte, error)
-	AskAIWithMedia(prompt string, media []byte, mime string) (string, error)
+	AskGeminiWithMedia(prompt string, media []byte, mime string) (string, error)
 	Restart()
 }
 

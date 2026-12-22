@@ -37,9 +37,6 @@ type Config struct {
 	HMSAPIKey          string       `json:"hmsApiKey"`
 	HMSBaseURL         string       `json:"hmsBaseUrl"`
 	HMSModel           string       `json:"hmsModel"`
-	CrowLLMAPIKey      string       `json:"crowllmApiKey"`
-	CrowLLMBaseURL     string       `json:"crowllmBaseUrl"`
-	CrowLLMModel       string       `json:"crowllmModel"`
 	TavilyAPIKey       string       `json:"tavilyApiKey"`
 	SerperAPIKey       string       `json:"serperApiKey"`
 	RapidAPIKey        string       `json:"rapidApiKey"`
@@ -65,8 +62,6 @@ func Load(rootDir string) (*Config, error) {
 		CooldownPadrao:     3,
 		TempCleanupMinutes: 30,
 		TokenHarborBaseURL: "https://tokenharbor.ai/v1",
-		CrowLLMBaseURL:     "https://crowllm.com/v1",
-		CrowLLMModel:       "nemotron-3.5-super-vl:free",
 		TokenHarborModels:  []string{"deepseek-v4.1-flash:free"},
 		Moeda: MoedaConfig{
 			Nome:          "LunarCoins",
@@ -127,21 +122,6 @@ func Load(rootDir string) (*Config, error) {
 	}
 	if cfg.HMSModel == "" {
 		cfg.HMSModel = "deepseek-v4.1-flash-free"
-	}
-	if v := os.Getenv("CROWLLM_API_KEY"); v != "" {
-		cfg.CrowLLMAPIKey = v
-	}
-	if v := os.Getenv("CROWLLM_BASE_URL"); v != "" {
-		cfg.CrowLLMBaseURL = v
-	}
-	if v := os.Getenv("CROWLLM_MODEL"); v != "" {
-		cfg.CrowLLMModel = v
-	}
-	if cfg.CrowLLMBaseURL == "" {
-		cfg.CrowLLMBaseURL = "https://crowllm.com/v1"
-	}
-	if cfg.CrowLLMModel == "" {
-		cfg.CrowLLMModel = "nemotron-3.5-super-vl:free"
 	}
 	if v := os.Getenv("TAVILY_API_KEY"); v != "" {
 		cfg.TavilyAPIKey = v
