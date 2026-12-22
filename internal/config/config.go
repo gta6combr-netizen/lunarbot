@@ -40,7 +40,6 @@ type Config struct {
 	CrowLLMAPIKey      string       `json:"crowllmApiKey"`
 	CrowLLMBaseURL     string       `json:"crowllmBaseUrl"`
 	CrowLLMModel       string       `json:"crowllmModel"`
-	CrowLLMVisionModel string       `json:"crowllmVisionModel"`
 	TavilyAPIKey       string       `json:"tavilyApiKey"`
 	SerperAPIKey       string       `json:"serperApiKey"`
 	RapidAPIKey        string       `json:"rapidApiKey"`
@@ -67,8 +66,7 @@ func Load(rootDir string) (*Config, error) {
 		TempCleanupMinutes: 30,
 		TokenHarborBaseURL: "https://tokenharbor.ai/v1",
 		CrowLLMBaseURL:     "https://crowllm.com/v1",
-		CrowLLMModel:       "nemotron-3.5-lightning-30b-a3b:free",
-		CrowLLMVisionModel: "glm-4.6v-flash:free",
+		CrowLLMModel:       "nemotron-3.5-super-vl:free",
 		TokenHarborModels:  []string{"deepseek-v4.1-flash:free"},
 		Moeda: MoedaConfig{
 			Nome:          "LunarCoins",
@@ -139,17 +137,11 @@ func Load(rootDir string) (*Config, error) {
 	if v := os.Getenv("CROWLLM_MODEL"); v != "" {
 		cfg.CrowLLMModel = v
 	}
-	if v := os.Getenv("CROWLLM_VISION_MODEL"); v != "" {
-		cfg.CrowLLMVisionModel = v
-	}
 	if cfg.CrowLLMBaseURL == "" {
 		cfg.CrowLLMBaseURL = "https://crowllm.com/v1"
 	}
 	if cfg.CrowLLMModel == "" {
-		cfg.CrowLLMModel = "nemotron-3.5-lightning-30b-a3b:free"
-	}
-	if cfg.CrowLLMVisionModel == "" {
-		cfg.CrowLLMVisionModel = "glm-4.6v-flash:free"
+		cfg.CrowLLMModel = "nemotron-3.5-super-vl:free"
 	}
 	if v := os.Getenv("TAVILY_API_KEY"); v != "" {
 		cfg.TavilyAPIKey = v

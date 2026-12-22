@@ -662,8 +662,7 @@ func (c *Client) replyAsLunar(evt *events.Message, senderName, body string, isDo
 			logger.Yellow("[Lunar Live] fallback HTTP: %v", err)
 		}
 	}
-	// Text chat (with images) always goes through CrowLLM: the text model
-	// unless an image is attached, in which case the vision model.
+	// Text chat (with images) always goes through the single CrowLLM model.
 	if reply == "" && len(audioData) == 0 {
 		if resp, err := c.askLunar(chatID, senderJID, senderName, body, isDono, accessProfile, imgData, imgMime); err == nil && resp != "" {
 			reply = resp
@@ -1387,7 +1386,7 @@ func (c *Client) askLunar(chatID, senderJID, senderName, body string, isDono boo
 	var rawSearchFacts []string
 	shouldSearch := needsWebSearch(body)
 	usedExternalSearch := false
-	// CrowLLM is the only chat provider. When it is not configured there is no
+	// CrowLLM is the only chat model. When it is not configured there is no
 	// model left to rewrite the snippets, so skip the search instead of pasting
 	// raw results into the chat.
 	crowLLMAvailable := c.cfg != nil && strings.TrimSpace(c.cfg.CrowLLMAPIKey) != ""

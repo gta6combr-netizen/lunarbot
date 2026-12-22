@@ -781,8 +781,7 @@ func TestLunarMentionRegex(t *testing.T) {
 func TestCrowLLMConfigFromEnv(t *testing.T) {
 	t.Setenv("CROWLLM_API_KEY", "k")
 	t.Setenv("CROWLLM_BASE_URL", "https://crowllm.com/v1")
-	t.Setenv("CROWLLM_MODEL", "modelo-texto:free")
-	t.Setenv("CROWLLM_VISION_MODEL", "modelo-visao:free")
+	t.Setenv("CROWLLM_MODEL", "nemotron-3.5-super-vl:free")
 	cfg, err := config.Load(t.TempDir())
 	if err != nil {
 		t.Fatalf("Load failed: %v", err)
@@ -790,11 +789,8 @@ func TestCrowLLMConfigFromEnv(t *testing.T) {
 	if cfg.CrowLLMAPIKey != "k" || cfg.CrowLLMBaseURL != "https://crowllm.com/v1" {
 		t.Fatalf("env not applied: %+v", cfg)
 	}
-	if cfg.CrowLLMModel != "modelo-texto:free" {
-		t.Fatalf("model = %q, want modelo-texto:free", cfg.CrowLLMModel)
-	}
-	if cfg.CrowLLMVisionModel != "modelo-visao:free" {
-		t.Fatalf("vision model = %q, want modelo-visao:free", cfg.CrowLLMVisionModel)
+	if cfg.CrowLLMModel != "nemotron-3.5-super-vl:free" {
+		t.Fatalf("model = %q, want nemotron-3.5-super-vl:free", cfg.CrowLLMModel)
 	}
 }
 
@@ -806,34 +802,7 @@ func TestCrowLLMDefaults(t *testing.T) {
 	if cfg.CrowLLMBaseURL != "https://crowllm.com/v1" {
 		t.Fatalf("CrowLLMBaseURL = %q, want default https://crowllm.com/v1", cfg.CrowLLMBaseURL)
 	}
-	if cfg.CrowLLMModel != "nemotron-3.5-lightning-30b-a3b:free" {
-		t.Fatalf("CrowLLMModel = %q, want default nemotron-3.5-lightning-30b-a3b:free", cfg.CrowLLMModel)
-	}
-	if cfg.CrowLLMVisionModel != "glm-4.6v-flash:free" {
-		t.Fatalf("CrowLLMVisionModel = %q, want default glm-4.6v-flash:free", cfg.CrowLLMVisionModel)
-	}
-}
-
-func TestCrowLLMModelSelection(t *testing.T) {
-	c := &Client{cfg: &config.Config{
-		CrowLLMModel:       "texto:free",
-		CrowLLMVisionModel: "visao:free",
-	}}
-	// Text-only message: lightning text model.
-	if got := c.crowllmModel(nil, ""); got != "texto:free" {
-		t.Fatalf("text model = %q, want texto:free", got)
-	}
-	// Audio media is not an image: stays on the text model.
-	if got := c.crowllmModel([]byte{1, 2, 3}, "audio/ogg"); got != "texto:free" {
-		t.Fatalf("audio model = %q, want texto:free", got)
-	}
-	// Image media: vision model.
-	if got := c.crowllmModel([]byte{1, 2, 3}, "image/png"); got != "visao:free" {
-		t.Fatalf("image model = %q, want visao:free", got)
-	}
-	// No vision model configured: falls back to the text model.
-	c.cfg.CrowLLMVisionModel = ""
-	if got := c.crowllmModel([]byte{1, 2, 3}, "image/jpeg"); got != "texto:free" {
-		t.Fatalf("image without vision model = %q, want texto:free", got)
+	if cfg.CrowLLMModel != "nemotron-3.5-super-vl:free" {
+		t.Fatalf("CrowLLMModel = %q, want default nemotron-3.5-super-vl:free", cfg.CrowLLMModel)
 	}
 }

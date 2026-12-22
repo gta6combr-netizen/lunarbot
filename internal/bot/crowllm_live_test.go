@@ -18,7 +18,7 @@ func TestCrowLLMLiveIntegration(t *testing.T) {
 	c := &Client{cfg: &config.Config{
 		CrowLLMAPIKey:  key,
 		CrowLLMBaseURL: "https://crowllm.com/v1",
-		CrowLLMModel:   "nemotron-3.5-lightning-30b-a3b:free",
+		CrowLLMModel:   "nemotron-3.5-super-vl:free",
 	}}
 	got, err := c.callCrowLLMChat("Você é a Lunar. Responda só: oi teste ok", nil, "[Teste]: oi", nil, "")
 	if err != nil {
